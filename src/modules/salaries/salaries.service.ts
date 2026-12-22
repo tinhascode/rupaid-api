@@ -1,52 +1,27 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { monthToFirstDay } from '../../common/utils/month.js';
-import { Salary } from './entities/salary.entity.js';
-import type { UpsertSalaryInput } from './salaries.schemas.js';
-
-export interface SalaryResponse {
-  id: string;
-  month: string;
-  grossCents: number;
-  netCents: number;
-  discountsCents: number;
-}
+import type { SalaryResponseDto } from './dto/salary-response.dto.js';
+import type { UpsertSalaryDto } from './dto/upsert-salary.dto.js';
+import { SalaryMapper } from './mappers/salary.mapper.js';
+import { SalariesRepository } from './repositories/salaries.repository.js';
 
 @Injectable()
 export class SalariesService {
-  constructor(@InjectRepository(Salary) private readonly salaries: Repository<Salary>) {}
+  constructor(private readonly salariesRepository: SalariesRepository) {}
 
-  async findByMonth(month: string): Promise<SalaryResponse> {
-    const record = await this.salaries.findOneBy({ month: monthToFirstDay(month) });
+  async findByMonth(month: string): Promise<SalaryResponseDto> {
+    const record = await this.salariesRepository.findByFirstDay(monthToFirstDay(month));
     if (!record) {
       throw new NotFoundException(`Salary not found for month ${month}`);
     }
-    return this.toResponse(record);
+    return SalaryMapper.toResponseDto(record);
   }
 
-  async upsert(month: string, input: UpsertSalaryInput): Promise<SalaryResponse> {
-    const firstDay = monthToFirstDay(month);
-    await this.salaries.upsert(
-      {
-        month: firstDay,
-        grossCents: input.grossCents,
-        netCents: input.netCents,
-      },
-      { conflictPaths: ['month'] },
+  async upsert(month: string, dto: UpsertSalaryDto): Promise<SalaryResponseDto> {
+    const saved = await this.salariesRepository.upsertByFirstDay(
+      monthToFirstDay(month),
+      dto,
     );
-
-    const saved = await this.salaries.findOneByOrFail({ month: firstDay });
-    return this.toResponse(saved);
-  }
-
-  private toResponse(salary: Salary): SalaryResponse {
-    return {
-      id: salary.id,
-      month: salary.month.slice(0, 7),
-      grossCents: salary.grossCents,
-      netCents: salary.netCents,
-      discountsCents: salary.grossCents - salary.netCents,
-    };
+    return SalaryMapper.toResponseDto(saved);
   }
 }

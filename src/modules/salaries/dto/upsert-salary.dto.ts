@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-export const upsertSalarySchema = z
-  .object({
+export const upsertSalaryDtoSchema = z
+  .strictObject({
     grossCents: z.number().int().positive(),
     netCents: z.number().int().positive(),
   })
@@ -10,4 +10,4 @@ export const upsertSalarySchema = z
     path: ['netCents'],
   });
 
-export type UpsertSalaryInput = z.infer<typeof upsertSalarySchema>;
+export type UpsertSalaryDto = z.infer<typeof upsertSalaryDtoSchema>;
