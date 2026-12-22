@@ -8,6 +8,7 @@ import { CategoriesModule } from './modules/categories/categories.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { ExpensesModule } from './modules/expenses/expenses.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
 import { SalariesModule } from './modules/salaries/salaries.module.js';
 
 @Module({
@@ -35,10 +36,13 @@ import { SalariesModule } from './modules/salaries/salaries.module.js';
         accessToken: {
           key: config.get('JWT_SECRET', { infer: true }),
           ttl: config.get('JWT_TTL', { infer: true }),
+          issuer: config.get('JWT_ISSUER', { infer: true }),
+          audience: config.get('JWT_AUDIENCE', { infer: true }),
         },
         refreshToken: false,
       }),
     }),
+    RateLimitModule,
     HealthModule,
     AuthModule,
     CategoriesModule,

@@ -26,6 +26,7 @@ async function bootstrap() {
   const server = app.getHttpServer();
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
+  server.requestTimeout = 15_000;
 
   const config = app.get(ConfigService<Env, true>);
   const port = config.get('PORT', { infer: true });

@@ -7,6 +7,10 @@ export const envSchema = z.object({
   DATABASE_SSL: z.stringbool().default(true),
   JWT_SECRET: z.string().min(32),
   JWT_TTL: z.string().min(1).default('7d'),
+  JWT_ISSUER: z.string().min(1).default('rupaid-api'),
+  JWT_AUDIENCE: z.string().min(1).default('rupaid-client'),
+  THROTTLE_TTL_MS: z.coerce.number().int().positive().default(60_000),
+  THROTTLE_LIMIT: z.coerce.number().int().positive().default(100),
   CORS_ORIGINS: z.string().default(''),
 });
 
