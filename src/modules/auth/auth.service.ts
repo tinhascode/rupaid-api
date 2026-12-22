@@ -1,24 +1,20 @@
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import type { LoginInput } from './auth.schemas.js';
-import { User } from './entities/user.entity.js';
+import type { AuthTokenResponseDto } from './dto/auth-token-response.dto.js';
+import type { LoginDto } from './dto/login.dto.js';
+import { AuthMapper } from './mappers/auth.mapper.js';
+import { UsersRepository } from './repositories/users.repository.js';
 
 @Injectable()
 export class AuthService {
   constructor(
-    @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly usersRepository: UsersRepository,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: TokenService,
   ) {}
 
-  async login({ email, password }: LoginInput) {
-    const found = await this.users
-      .createQueryBuilder('user')
-      .addSelect('user.passwordHash')
-      .where('user.email = :email', { email })
-      .getOne();
+  async login({ email, password }: LoginDto): Promise<AuthTokenResponseDto> {
+    const found = await this.usersRepository.findCredentialsByEmail(email);
 
     const valid = await this.passwordHasher.verify(password, found?.passwordHash);
     if (!valid || !found) {
@@ -27,9 +23,10 @@ export class AuthService {
 
     if (this.passwordHasher.needsRehash(found.passwordHash)) {
       const nextHash = await this.passwordHasher.hash(password);
-      await this.users.update({ id: found.id }, { passwordHash: nextHash });
+      await this.usersRepository.updatePasswordHash(found.id, nextHash);
     }
 
-    return this.tokens.issue(found.id, { method: 'password' });
+    const issued = await this.tokens.issue(found.id, { method: 'password' });
+    return AuthMapper.toTokenResponse(issued);
   }
 }
