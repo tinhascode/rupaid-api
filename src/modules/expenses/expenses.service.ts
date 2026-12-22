@@ -1,72 +1,25 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { isPgForeignKeyViolation } from '../../common/errors/pg-errors.js';
-import { monthToFirstDay, nextMonthFirstDay } from '../../common/utils/month.js';
-import {
-  Expense,
-  type ExpenseType,
-  type PaymentMethod,
-} from './entities/expense.entity.js';
-import type {
-  CreateExpenseInput,
-  ListExpensesQuery,
-  UpdateExpenseInput,
-} from './expenses.schemas.js';
-
-export interface ExpenseResponse {
-  id: string;
-  description: string;
-  amountCents: number;
-  date: string;
-  categoryId: string;
-  paymentMethod: PaymentMethod;
-  type: ExpenseType;
-  category?: {
-    id: string;
-    name: string;
-    color: string;
-  };
-}
+import type { CreateExpenseDto } from './dto/create-expense.dto.js';
+import type { ExpenseResponseDto } from './dto/expense-response.dto.js';
+import type { ListExpensesQueryDto } from './dto/list-expenses-query.dto.js';
+import type { UpdateExpenseDto } from './dto/update-expense.dto.js';
+import { ExpenseMapper } from './mappers/expense.mapper.js';
+import { ExpensesRepository } from './repositories/expenses.repository.js';
 
 @Injectable()
 export class ExpensesService {
-  constructor(
-    @InjectRepository(Expense) private readonly expenses: Repository<Expense>,
-  ) {}
+  constructor(private readonly expensesRepository: ExpensesRepository) {}
 
-  async findAll(query: ListExpensesQuery): Promise<ExpenseResponse[]> {
-    const qb = this.expenses
-      .createQueryBuilder('expense')
-      .leftJoinAndSelect('expense.category', 'category')
-      .orderBy('expense.date', 'DESC')
-      .addOrderBy('expense.createdAt', 'DESC');
-
-    if (query.month) {
-      qb.andWhere('expense.date >= :startDate AND expense.date < :endDate', {
-        startDate: monthToFirstDay(query.month),
-        endDate: nextMonthFirstDay(query.month),
-      });
-    }
-
-    if (query.categoryId) {
-      qb.andWhere('expense.categoryId = :categoryId', {
-        categoryId: query.categoryId,
-      });
-    }
-
-    const rows = await qb.getMany();
-    return rows.map((row) => this.toResponse(row));
+  async findAll(query: ListExpensesQueryDto): Promise<ExpenseResponseDto[]> {
+    const rows = await this.expensesRepository.findFiltered(query);
+    return ExpenseMapper.toResponseDtoList(rows);
   }
 
-  async create(input: CreateExpenseInput): Promise<ExpenseResponse> {
+  async create(dto: CreateExpenseDto): Promise<ExpenseResponseDto> {
     try {
-      const saved = await this.expenses.save(this.expenses.create(input));
-      const full = await this.expenses.findOne({
-        where: { id: saved.id },
-        relations: { category: true },
-      });
-      return this.toResponse(full ?? saved);
+      const created = await this.expensesRepository.createAndSave(dto);
+      return ExpenseMapper.toResponseDto(created);
     } catch (error) {
       if (isPgForeignKeyViolation(error)) {
         throw new NotFoundException('Category not found');
@@ -75,20 +28,13 @@ export class ExpensesService {
     }
   }
 
-  async update(id: string, input: UpdateExpenseInput): Promise<ExpenseResponse> {
+  async update(id: string, dto: UpdateExpenseDto): Promise<ExpenseResponseDto> {
     try {
-      const result = await this.expenses.update({ id }, input);
-      if (!result.affected) {
-        throw new NotFoundException('Expense not found');
-      }
-      const updated = await this.expenses.findOne({
-        where: { id },
-        relations: { category: true },
-      });
+      const updated = await this.expensesRepository.updateById(id, dto);
       if (!updated) {
         throw new NotFoundException('Expense not found');
       }
-      return this.toResponse(updated);
+      return ExpenseMapper.toResponseDto(updated);
     } catch (error) {
       if (isPgForeignKeyViolation(error)) {
         throw new NotFoundException('Category not found');
@@ -98,28 +44,9 @@ export class ExpensesService {
   }
 
   async remove(id: string): Promise<void> {
-    const result = await this.expenses.delete({ id });
-    if (!result.affected) {
+    const deleted = await this.expensesRepository.deleteById(id);
+    if (!deleted) {
       throw new NotFoundException('Expense not found');
     }
-  }
-
-  private toResponse(expense: Expense): ExpenseResponse {
-    return {
-      id: expense.id,
-      description: expense.description,
-      amountCents: expense.amountCents,
-      date: expense.date,
-      categoryId: expense.categoryId,
-      paymentMethod: expense.paymentMethod,
-      type: expense.type,
-      category: expense.category
-        ? {
-            id: expense.category.id,
-            name: expense.category.name,
-            color: expense.category.color,
-          }
-        : undefined,
-    };
   }
 }
