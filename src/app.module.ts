@@ -1,0 +1,50 @@
+import { AuthenticationModule } from '@nestjs/authentication';
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { type Env, envSchema } from './config/env.schema.js';
+import { AuthModule } from './modules/auth/auth.module.js';
+import { CategoriesModule } from './modules/categories/categories.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { ExpensesModule } from './modules/expenses/expenses.module.js';
+import { HealthModule } from './modules/health/health.module.js';
+import { SalariesModule } from './modules/salaries/salaries.module.js';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validationSchema: envSchema,
+    }),
+    TypeOrmModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => {
+        const useSsl = config.get('DATABASE_SSL', { infer: true });
+        return {
+          type: 'postgres' as const,
+          url: config.get('DATABASE_URL', { infer: true }),
+          ssl: useSsl ? { rejectUnauthorized: false } : false,
+          autoLoadEntities: true,
+          synchronize: false,
+        };
+      },
+    }),
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        accessToken: {
+          key: config.get('JWT_SECRET', { infer: true }),
+          ttl: config.get('JWT_TTL', { infer: true }),
+        },
+        refreshToken: false,
+      }),
+    }),
+    HealthModule,
+    AuthModule,
+    CategoriesModule,
+    SalariesModule,
+    ExpensesModule,
+    DashboardModule,
+  ],
+})
+export class AppModule {}
