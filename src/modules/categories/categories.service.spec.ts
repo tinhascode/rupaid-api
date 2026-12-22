@@ -1,10 +1,10 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import { CategoriesService } from './categories.service.js';
-import { Category } from './entities/category.entity.js';
+import { CategoryResponseDto } from './dto/category-response.dto.js';
+import { CategoriesRepository } from './repositories/categories.repository.js';
 
 function pgError(code: string) {
   const driverError = Object.assign(new Error('pg error'), { code });
@@ -17,14 +17,12 @@ describe('CategoriesService', () => {
       providers: [
         CategoriesService,
         {
-          provide: getRepositoryToken(Category),
+          provide: CategoriesRepository,
           useValue: {
-            find: vi.fn(),
-            create: vi.fn((data: unknown) => data),
-            save: vi.fn(),
-            update: vi.fn(),
-            findOneBy: vi.fn(),
-            delete: vi.fn(),
+            findAllOrdered: vi.fn(),
+            createAndSave: vi.fn(),
+            updateById: vi.fn(),
+            deleteById: vi.fn(),
             ...repoOverrides,
           },
         },
@@ -34,21 +32,22 @@ describe('CategoriesService', () => {
     return moduleRef.get(CategoriesService);
   }
 
-  it('lists categories ordered by name and strips internal timestamps', async () => {
-    const find = vi.fn().mockResolvedValue([
-      {
-        id: 'c1',
-        name: 'Alimentacao',
-        color: '#EF4444',
-        monthlyLimitCents: 100_000,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-    ]);
-    const service = await createService({ find });
+  it('lists categories mapped as CategoryResponseDto', async () => {
+    const service = await createService({
+      findAllOrdered: vi.fn().mockResolvedValue([
+        {
+          id: 'c1',
+          name: 'Alimentacao',
+          color: '#EF4444',
+          monthlyLimitCents: 100_000,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]),
+    });
 
     const result = await service.findAll();
-    expect(find).toHaveBeenCalledWith({ order: { name: 'ASC' } });
+    expect(result[0]).toBeInstanceOf(CategoryResponseDto);
     expect(result).toEqual([
       {
         id: 'c1',
@@ -59,80 +58,76 @@ describe('CategoriesService', () => {
     ]);
   });
 
-  it('creates a category defaulting monthlyLimitCents to null when omitted', async () => {
-    const save = vi.fn().mockResolvedValue({
-      id: 'c1',
-      name: 'Lazer',
-      color: '#10B981',
-      monthlyLimitCents: null,
-    });
-    const service = await createService({ save });
-
-    const result = await service.create({ name: 'Lazer', color: '#10B981' });
-    expect(result).toEqual({
-      id: 'c1',
-      name: 'Lazer',
-      color: '#10B981',
-      monthlyLimitCents: null,
-    });
-  });
-
-  it('throws 409 Conflict when creating a category with a duplicate name', async () => {
-    const service = await createService({
-      save: vi.fn().mockRejectedValue(pgError('23505')),
+  it('creates a category and maps duplicate name (23505) to 409 Conflict', async () => {
+    const okService = await createService({
+      createAndSave: vi.fn().mockResolvedValue({
+        id: 'c1',
+        name: 'Lazer',
+        color: '#10B981',
+        monthlyLimitCents: null,
+      }),
     });
 
+    const created = await okService.create({ name: 'Lazer', color: '#10B981' });
+    expect(created).toBeInstanceOf(CategoryResponseDto);
+    expect(created.monthlyLimitCents).toBeNull();
+
+    const conflictService = await createService({
+      createAndSave: vi.fn().mockRejectedValue(pgError('23505')),
+    });
     await expect(
-      service.create({ name: 'Moradia', color: '#3B82F6' }),
+      conflictService.create({ name: 'Moradia', color: '#3B82F6' }),
     ).rejects.toThrow(ConflictException);
+
+    const genericErrorService = await createService({
+      createAndSave: vi.fn().mockRejectedValue(new Error('db down')),
+    });
+    await expect(
+      genericErrorService.create({ name: 'Moradia', color: '#3B82F6' }),
+    ).rejects.toThrow('db down');
   });
 
-  it('updates an existing category and maps duplicate name to 409 Conflict', async () => {
-    const service = await createService({
-      update: vi.fn().mockResolvedValue({ affected: 1 }),
-      findOneBy: vi.fn().mockResolvedValue({
+  it('updates a category and maps missing (404) or duplicate name (409)', async () => {
+    const okService = await createService({
+      updateById: vi.fn().mockResolvedValue({
         id: 'c1',
         name: 'Casa',
         color: '#3B82F6',
         monthlyLimitCents: 250_000,
       }),
     });
-
-    const updated = await service.update('c1', { name: 'Casa', monthlyLimitCents: 250_000 });
+    const updated = await okService.update('c1', { name: 'Casa' });
+    expect(updated).toBeInstanceOf(CategoryResponseDto);
     expect(updated.name).toBe('Casa');
-    expect(updated.monthlyLimitCents).toBe(250_000);
+
+    const missingService = await createService({
+      updateById: vi.fn().mockResolvedValue(null),
+    });
+    await expect(missingService.update('c1', { name: 'Novo' })).rejects.toThrow(
+      NotFoundException,
+    );
 
     const conflictService = await createService({
-      update: vi.fn().mockRejectedValue(pgError('23505')),
+      updateById: vi.fn().mockRejectedValue(pgError('23505')),
     });
-    await expect(conflictService.update('c1', { name: 'Duplicado' })).rejects.toThrow(
+    await expect(conflictService.update('c1', { name: 'Dup' })).rejects.toThrow(
       ConflictException,
     );
   });
 
-  it('throws 404 NotFound when updating a non-existent category', async () => {
-    const service = await createService({
-      update: vi.fn().mockResolvedValue({ affected: 0 }),
-    });
-
-    await expect(
-      service.update('11111111-1111-4111-8111-111111111111', { name: 'Novo' }),
-    ).rejects.toThrow(NotFoundException);
-  });
-
   it('deletes a category or throws 404 / 409 when missing or referenced by expenses', async () => {
     const okService = await createService({
-      delete: vi.fn().mockResolvedValue({ affected: 1 }),
+      deleteById: vi.fn().mockResolvedValue(true),
     });
     await expect(okService.remove('c1')).resolves.toBeUndefined();
 
     const notFoundService = await createService({
-      delete: vi.fn().mockResolvedValue({ affected: 0 }),
+      deleteById: vi.fn().mockResolvedValue(false),
     });
     await expect(notFoundService.remove('c1')).rejects.toThrow(NotFoundException);
 
     const conflictService = await createService({
-      delete: vi.fn().mockRejectedValue(pgError('23503')),
+      deleteById: vi.fn().mockRejectedValue(pgError('23503')),
     });
     await expect(conflictService.remove('c1')).rejects.toThrow(ConflictException);
   });

@@ -1,10 +1,10 @@
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { UnauthorizedException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
-import { User } from './entities/user.entity.js';
+import { AuthTokenResponseDto } from './dto/auth-token-response.dto.js';
+import { UsersRepository } from './repositories/users.repository.js';
 
 describe('AuthService', () => {
   async function setup(options: {
@@ -12,8 +12,8 @@ describe('AuthService', () => {
     verifyResult?: boolean;
     needsRehash?: boolean;
   }) {
-    const getOne = vi.fn().mockResolvedValue(options.foundUser ?? null);
-    const update = vi.fn().mockResolvedValue({ affected: 1 });
+    const findCredentialsByEmail = vi.fn().mockResolvedValue(options.foundUser ?? null);
+    const updatePasswordHash = vi.fn().mockResolvedValue(undefined);
     const verify = vi.fn().mockResolvedValue(options.verifyResult ?? false);
     const needsRehash = vi.fn().mockReturnValue(options.needsRehash ?? false);
     const hash = vi.fn().mockResolvedValue('rehashed-password');
@@ -25,15 +25,8 @@ describe('AuthService', () => {
       providers: [
         AuthService,
         {
-          provide: getRepositoryToken(User),
-          useValue: {
-            createQueryBuilder: vi.fn(() => ({
-              addSelect: vi.fn().mockReturnThis(),
-              where: vi.fn().mockReturnThis(),
-              getOne,
-            })),
-            update,
-          },
+          provide: UsersRepository,
+          useValue: { findCredentialsByEmail, updatePasswordHash },
         },
         {
           provide: PasswordHasher,
@@ -49,9 +42,8 @@ describe('AuthService', () => {
     return {
       service: moduleRef.get(AuthService),
       verify,
-      needsRehash,
       hash,
-      update,
+      updatePasswordHash,
       issue,
     };
   }
@@ -82,8 +74,23 @@ describe('AuthService', () => {
     expect(issue).not.toHaveBeenCalled();
   });
 
-  it('issues token on valid credentials and updates hash when needsRehash is true', async () => {
-    const { service, hash, update, issue } = await setup({
+  it('issues AuthTokenResponseDto without rehashing when hash is current', async () => {
+    const { service, hash, updatePasswordHash } = await setup({
+      foundUser: { id: 'u1', email: 'me@example.com', passwordHash: 'fresh-hash' },
+      verifyResult: true,
+      needsRehash: false,
+    });
+
+    const result = await service.login({ email: 'me@example.com', password: 'secret' });
+
+    expect(hash).not.toHaveBeenCalled();
+    expect(updatePasswordHash).not.toHaveBeenCalled();
+    expect(result).toBeInstanceOf(AuthTokenResponseDto);
+    expect(result).toEqual({ accessToken: 'jwt-token', expiresIn: 3600 });
+  });
+
+  it('updates passwordHash when needsRehash is true', async () => {
+    const { service, hash, updatePasswordHash, issue } = await setup({
       foundUser: { id: 'u1', email: 'me@example.com', passwordHash: 'old-hash' },
       verifyResult: true,
       needsRehash: true,
@@ -92,8 +99,8 @@ describe('AuthService', () => {
     const result = await service.login({ email: 'me@example.com', password: 'secret' });
 
     expect(hash).toHaveBeenCalledWith('secret');
-    expect(update).toHaveBeenCalledWith({ id: 'u1' }, { passwordHash: 'rehashed-password' });
+    expect(updatePasswordHash).toHaveBeenCalledWith('u1', 'rehashed-password');
     expect(issue).toHaveBeenCalledWith('u1', { method: 'password' });
-    expect(result).toEqual({ accessToken: 'jwt-token', expiresIn: 3600 });
+    expect(result).toBeInstanceOf(AuthTokenResponseDto);
   });
 });

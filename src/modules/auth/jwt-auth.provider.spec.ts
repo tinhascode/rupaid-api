@@ -1,21 +1,20 @@
 import { AuthenticationRegistry } from '@nestjs/authentication';
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { describe, expect, it, vi } from 'vitest';
-import { User } from './entities/user.entity.js';
 import { JwtAuth } from './jwt-auth.provider.js';
+import { UsersRepository } from './repositories/users.repository.js';
 
 describe('JwtAuth', () => {
   async function setup(foundUser: { id: string; email: string } | null) {
-    const findOne = vi.fn().mockResolvedValue(foundUser);
+    const findById = vi.fn().mockResolvedValue(foundUser);
     const registerProvider = vi.fn();
 
     const moduleRef = await Test.createTestingModule({
       providers: [
         JwtAuth,
         {
-          provide: getRepositoryToken(User),
-          useValue: { findOne },
+          provide: UsersRepository,
+          useValue: { findById },
         },
         {
           provide: AuthenticationRegistry,
@@ -24,31 +23,28 @@ describe('JwtAuth', () => {
       ],
     }).compile();
 
-    return { provider: moduleRef.get(JwtAuth), findOne, registerProvider };
+    return { provider: moduleRef.get(JwtAuth), findById, registerProvider };
   }
 
   it('registers itself in AuthenticationRegistry and resolves user by sub', async () => {
-    const { provider, findOne, registerProvider } = await setup({
+    const { provider, findById, registerProvider } = await setup({
       id: 'u1',
       email: 'me@example.com',
     });
 
     expect(registerProvider).toHaveBeenCalledWith(provider, { order: 0 });
     const user = await provider.validate({ sub: 'u1' });
-    expect(findOne).toHaveBeenCalledWith({
-      where: { id: 'u1' },
-      select: { id: true, email: true },
-    });
+    expect(findById).toHaveBeenCalledWith('u1');
     expect(user).toEqual({ id: 'u1', email: 'me@example.com' });
   });
 
   it('returns null when sub is missing or user no longer exists', async () => {
-    const { provider, findOne } = await setup(null);
+    const { provider, findById } = await setup(null);
 
     expect(await provider.validate({})).toBeNull();
-    expect(findOne).not.toHaveBeenCalled();
+    expect(findById).not.toHaveBeenCalled();
 
     expect(await provider.validate({ sub: 'deleted-id' })).toBeNull();
-    expect(findOne).toHaveBeenCalledOnce();
+    expect(findById).toHaveBeenCalledOnce();
   });
 });

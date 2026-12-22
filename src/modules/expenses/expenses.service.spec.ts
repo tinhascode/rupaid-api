@@ -1,10 +1,10 @@
 import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
-import { Expense } from './entities/expense.entity.js';
+import { ExpenseResponseDto } from './dto/expense-response.dto.js';
 import { ExpensesService } from './expenses.service.js';
+import { ExpensesRepository } from './repositories/expenses.repository.js';
 
 function pgError(code: string) {
   const driverError = Object.assign(new Error('pg error'), { code });
@@ -17,14 +17,12 @@ describe('ExpensesService', () => {
       providers: [
         ExpensesService,
         {
-          provide: getRepositoryToken(Expense),
+          provide: ExpensesRepository,
           useValue: {
-            create: vi.fn((data: unknown) => data),
-            save: vi.fn(),
-            findOne: vi.fn(),
-            update: vi.fn(),
-            delete: vi.fn(),
-            createQueryBuilder: vi.fn(),
+            findFiltered: vi.fn(),
+            createAndSave: vi.fn(),
+            updateById: vi.fn(),
+            deleteById: vi.fn(),
             ...repoOverrides,
           },
         },
@@ -34,41 +32,8 @@ describe('ExpensesService', () => {
     return moduleRef.get(ExpensesService);
   }
 
-  it('filters expenses by month range and categoryId', async () => {
-    const andWhere = vi.fn().mockReturnThis();
-    const qb = {
-      leftJoinAndSelect: vi.fn().mockReturnThis(),
-      orderBy: vi.fn().mockReturnThis(),
-      addOrderBy: vi.fn().mockReturnThis(),
-      andWhere,
-      getMany: vi.fn().mockResolvedValue([
-        {
-          id: 'e1',
-          description: 'Supermercado',
-          amountCents: 15_000,
-          date: '2027-01-12',
-          categoryId: 'c1',
-          paymentMethod: 'PIX',
-          type: 'VARIABLE',
-          category: { id: 'c1', name: 'Alimentacao', color: '#EF4444' },
-        },
-      ]),
-    };
-
-    const service = await createService({
-      createQueryBuilder: vi.fn(() => qb),
-    });
-
-    const result = await service.findAll({ month: '2027-01', categoryId: 'c1' });
-
-    expect(andWhere).toHaveBeenCalledWith(
-      'expense.date >= :startDate AND expense.date < :endDate',
-      { startDate: '2027-01-01', endDate: '2027-02-01' },
-    );
-    expect(andWhere).toHaveBeenCalledWith('expense.categoryId = :categoryId', {
-      categoryId: 'c1',
-    });
-    expect(result).toEqual([
+  it('lists filtered expenses mapped as ExpenseResponseDto', async () => {
+    const findFiltered = vi.fn().mockResolvedValue([
       {
         id: 'e1',
         description: 'Supermercado',
@@ -80,12 +45,22 @@ describe('ExpensesService', () => {
         category: { id: 'c1', name: 'Alimentacao', color: '#EF4444' },
       },
     ]);
+
+    const service = await createService({ findFiltered });
+    const result = await service.findAll({ month: '2027-01', categoryId: 'c1', limit: 20 });
+
+    expect(findFiltered).toHaveBeenCalledWith({
+      month: '2027-01',
+      categoryId: 'c1',
+      limit: 20,
+    });
+    expect(result[0]).toBeInstanceOf(ExpenseResponseDto);
+    expect(result[0].category?.name).toBe('Alimentacao');
   });
 
   it('creates an expense and maps unknown categoryId (23503) to 404 NotFound', async () => {
     const okService = await createService({
-      save: vi.fn().mockResolvedValue({ id: 'e1' }),
-      findOne: vi.fn().mockResolvedValue({
+      createAndSave: vi.fn().mockResolvedValue({
         id: 'e1',
         description: 'Aluguel',
         amountCents: 200_000,
@@ -105,10 +80,11 @@ describe('ExpensesService', () => {
       paymentMethod: 'PIX',
       type: 'FIXED',
     });
+    expect(created).toBeInstanceOf(ExpenseResponseDto);
     expect(created.category?.name).toBe('Moradia');
 
     const failService = await createService({
-      save: vi.fn().mockRejectedValue(pgError('23503')),
+      createAndSave: vi.fn().mockRejectedValue(pgError('23503')),
     });
     await expect(
       failService.create({
@@ -120,18 +96,47 @@ describe('ExpensesService', () => {
         type: 'VARIABLE',
       }),
     ).rejects.toThrow(NotFoundException);
+
+    const genericErrorService = await createService({
+      createAndSave: vi.fn().mockRejectedValue(new Error('db down')),
+    });
+    await expect(
+      genericErrorService.create({
+        description: 'Mercado',
+        amountCents: 4990,
+        date: '2027-01-10',
+        categoryId: '11111111-1111-4111-8111-111111111111',
+        paymentMethod: 'PIX',
+        type: 'VARIABLE',
+      }),
+    ).rejects.toThrow('db down');
   });
 
   it('updates an expense and handles 404 / invalid category FK', async () => {
+    const okService = await createService({
+      updateById: vi.fn().mockResolvedValue({
+        id: 'e1',
+        description: 'Editado',
+        amountCents: 5000,
+        date: '2027-01-10',
+        categoryId: 'c1',
+        paymentMethod: 'PIX',
+        type: 'VARIABLE',
+      }),
+    });
+    const updated = await okService.update('e1', { amountCents: 5000 });
+    expect(updated).toBeInstanceOf(ExpenseResponseDto);
+    expect(updated.category).toBeUndefined();
+
     const notFoundService = await createService({
-      update: vi.fn().mockResolvedValue({ affected: 0 }),
+      updateById: vi.fn().mockResolvedValue(null),
     });
     await expect(notFoundService.update('e1', { amountCents: 5000 })).rejects.toThrow(
       NotFoundException,
     );
 
     const fkService = await createService({
-      update: vi.fn().mockRejectedValue(pgError('23503')),
+      updateById: vi.fn().mockRejectedValue(pgError('23503')),
     });
     await expect(
       fkService.update('e1', { categoryId: '11111111-1111-4111-8111-111111111111' }),
@@ -140,12 +145,12 @@ describe('ExpensesService', () => {
 
   it('deletes an expense or throws 404 when not found', async () => {
     const okService = await createService({
-      delete: vi.fn().mockResolvedValue({ affected: 1 }),
+      deleteById: vi.fn().mockResolvedValue(true),
     });
     await expect(okService.remove('e1')).resolves.toBeUndefined();
 
     const notFoundService = await createService({
-      delete: vi.fn().mockResolvedValue({ affected: 0 }),
+      deleteById: vi.fn().mockResolvedValue(false),
     });
     await expect(notFoundService.remove('e1')).rejects.toThrow(NotFoundException);
   });

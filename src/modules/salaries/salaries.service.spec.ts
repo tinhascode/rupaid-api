@@ -1,40 +1,56 @@
 import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { describe, expect, it, vi } from 'vitest';
-import { Salary } from './entities/salary.entity.js';
-import { upsertSalarySchema } from './salaries.schemas.js';
+import { SalaryResponseDto } from './dto/salary-response.dto.js';
+import { upsertSalaryDtoSchema } from './dto/upsert-salary.dto.js';
+import { SalariesRepository } from './repositories/salaries.repository.js';
 import { SalariesService } from './salaries.service.js';
 
 describe('SalariesService', () => {
-  it('rejects netCents greater than grossCents in schema validation', () => {
-    const parsed = upsertSalarySchema.safeParse({
-      grossCents: 500_000,
-      netCents: 600_000,
-    });
-    expect(parsed.success).toBe(false);
+  it('rejects netCents greater than grossCents and unknown fields in strict schema', () => {
+    expect(
+      upsertSalaryDtoSchema.safeParse({ grossCents: 500_000, netCents: 600_000 }).success,
+    ).toBe(false);
+    expect(
+      upsertSalaryDtoSchema.safeParse({
+        grossCents: 500_000,
+        netCents: 400_000,
+        extraField: true,
+      }).success,
+    ).toBe(false);
   });
 
-  it('throws 404 when no salary is registered for the month', async () => {
+  it('returns SalaryResponseDto when salary exists and throws 404 when missing', async () => {
+    const findByFirstDay = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'sal-1',
+        month: '2027-01-01',
+        grossCents: 1_000_000,
+        netCents: 800_000,
+      })
+      .mockResolvedValueOnce(null);
+
     const moduleRef = await Test.createTestingModule({
       providers: [
         SalariesService,
         {
-          provide: getRepositoryToken(Salary),
-          useValue: {
-            findOneBy: vi.fn().mockResolvedValue(null),
-          },
+          provide: SalariesRepository,
+          useValue: { findByFirstDay, upsertByFirstDay: vi.fn() },
         },
       ],
     }).compile();
 
     const service = moduleRef.get(SalariesService);
-    await expect(service.findByMonth('2027-01')).rejects.toThrow(NotFoundException);
+    const found = await service.findByMonth('2027-01');
+    expect(found).toBeInstanceOf(SalaryResponseDto);
+    expect(found.discountsCents).toBe(200_000);
+
+    await expect(service.findByMonth('2027-02')).rejects.toThrow(NotFoundException);
   });
 
-  it('upserts salary normalized to day 1 and returns discountsCents', async () => {
-    const upsert = vi.fn().mockResolvedValue(undefined);
-    const findOneByOrFail = vi.fn().mockResolvedValue({
+  it('upserts salary normalized to day 1 and returns SalaryResponseDto', async () => {
+    const upsertByFirstDay = vi.fn().mockResolvedValue({
       id: 'sal-1',
       month: '2027-01-01',
       grossCents: 1_000_000,
@@ -45,8 +61,8 @@ describe('SalariesService', () => {
       providers: [
         SalariesService,
         {
-          provide: getRepositoryToken(Salary),
-          useValue: { upsert, findOneByOrFail },
+          provide: SalariesRepository,
+          useValue: { findByFirstDay: vi.fn(), upsertByFirstDay },
         },
       ],
     }).compile();
@@ -57,10 +73,11 @@ describe('SalariesService', () => {
       netCents: 780_000,
     });
 
-    expect(upsert).toHaveBeenCalledWith(
-      { month: '2027-01-01', grossCents: 1_000_000, netCents: 780_000 },
-      { conflictPaths: ['month'] },
-    );
+    expect(upsertByFirstDay).toHaveBeenCalledWith('2027-01-01', {
+      grossCents: 1_000_000,
+      netCents: 780_000,
+    });
+    expect(result).toBeInstanceOf(SalaryResponseDto);
     expect(result).toEqual({
       id: 'sal-1',
       month: '2027-01',

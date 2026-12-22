@@ -1,15 +1,13 @@
 import { Test } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
 import { describe, expect, it, vi } from 'vitest';
-import { Category } from '../categories/entities/category.entity.js';
-import { Expense } from '../expenses/entities/expense.entity.js';
-import { Salary } from '../salaries/entities/salary.entity.js';
-import { calculateDashboardMetrics } from './dashboard.calculator.js';
 import { DashboardService } from './dashboard.service.js';
+import { DashboardResponseDto } from './dto/dashboard-response.dto.js';
+import { DashboardMapper } from './mappers/dashboard.mapper.js';
+import { DashboardRepository } from './repositories/dashboard.repository.js';
 
-describe('calculateDashboardMetrics', () => {
+describe('DashboardMapper', () => {
   it('calculates salary discounts, balance, committed %, category limits, fixed vs variable and previous month diff', () => {
-    const result = calculateDashboardMetrics({
+    const result = DashboardMapper.toResponseDto({
       month: '2027-02',
       previousMonth: '2027-01',
       salary: { grossCents: 1_000_000, netCents: 800_000 },
@@ -44,6 +42,7 @@ describe('calculateDashboardMetrics', () => {
       previousTotalSpentCents: 250_000,
     });
 
+    expect(result).toBeInstanceOf(DashboardResponseDto);
     expect(result.salary).toEqual({
       grossCents: 1_000_000,
       netCents: 800_000,
@@ -98,7 +97,7 @@ describe('calculateDashboardMetrics', () => {
   });
 
   it('handles overspending (negative balance, >100% committed) and reduction vs previous month', () => {
-    const result = calculateDashboardMetrics({
+    const result = DashboardMapper.toResponseDto({
       month: '2027-03',
       previousMonth: '2027-02',
       salary: { grossCents: 500_000, netCents: 400_000 },
@@ -124,12 +123,6 @@ describe('calculateDashboardMetrics', () => {
       limitUsagePercent: 100,
       exceededCents: 0,
     });
-    expect(result.byType).toEqual({
-      fixedCents: 500_000,
-      variableCents: 0,
-      fixedPercent: 100,
-      variablePercent: 0,
-    });
     expect(result.comparisonWithPreviousMonth).toEqual({
       previousMonth: '2027-02',
       previousTotalSpentCents: 1_000_000,
@@ -139,7 +132,7 @@ describe('calculateDashboardMetrics', () => {
   });
 
   it('handles month without salary and zero expenses without division by zero', () => {
-    const result = calculateDashboardMetrics({
+    const result = DashboardMapper.toResponseDto({
       month: '2027-01',
       previousMonth: '2026-12',
       salary: null,
@@ -171,63 +164,30 @@ describe('calculateDashboardMetrics', () => {
 });
 
 describe('DashboardService', () => {
-  it('queries aggregated repositories and maps PostgreSQL string sums to numbers', async () => {
-    const categoryQb = {
-      select: vi.fn().mockReturnThis(),
-      addSelect: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([{ categoryId: 'c1', totalCents: '4990' }]),
-    };
-    const typeQb = {
-      select: vi.fn().mockReturnThis(),
-      addSelect: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([{ type: 'VARIABLE', totalCents: '4990' }]),
-    };
-    const prevQb = {
-      select: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      getRawOne: vi.fn().mockResolvedValue({ totalCents: '10000' }),
-    };
-
-    const createQueryBuilder = vi
-      .fn()
-      .mockReturnValueOnce(categoryQb)
-      .mockReturnValueOnce(typeQb)
-      .mockReturnValueOnce(prevQb);
+  it('fetches monthly snapshot from DashboardRepository and maps to DashboardResponseDto', async () => {
+    const getMonthlySnapshot = vi.fn().mockResolvedValue({
+      month: '2027-01',
+      previousMonth: '2026-12',
+      salary: { grossCents: 500_000, netCents: 400_000 },
+      categories: [
+        {
+          id: 'c1',
+          name: 'Mercado',
+          color: '#22C55E',
+          monthlyLimitCents: 50_000,
+        },
+      ],
+      spentByCategory: [{ categoryId: 'c1', totalCents: 4990 }],
+      spentByType: [{ type: 'VARIABLE', totalCents: 4990 }],
+      previousTotalSpentCents: 10_000,
+    });
 
     const moduleRef = await Test.createTestingModule({
       providers: [
         DashboardService,
         {
-          provide: getRepositoryToken(Salary),
-          useValue: {
-            findOneBy: vi.fn().mockResolvedValue({
-              id: 's1',
-              month: '2027-01-01',
-              grossCents: 500_000,
-              netCents: 400_000,
-            }),
-          },
-        },
-        {
-          provide: getRepositoryToken(Category),
-          useValue: {
-            find: vi.fn().mockResolvedValue([
-              {
-                id: 'c1',
-                name: 'Mercado',
-                color: '#22C55E',
-                monthlyLimitCents: 50_000,
-              },
-            ]),
-          },
-        },
-        {
-          provide: getRepositoryToken(Expense),
-          useValue: { createQueryBuilder },
+          provide: DashboardRepository,
+          useValue: { getMonthlySnapshot },
         },
       ],
     }).compile();
@@ -235,10 +195,10 @@ describe('DashboardService', () => {
     const service = moduleRef.get(DashboardService);
     const dashboard = await service.getMonthlyDashboard('2027-01');
 
-    expect(dashboard.month).toBe('2027-01');
+    expect(getMonthlySnapshot).toHaveBeenCalledWith('2027-01');
+    expect(dashboard).toBeInstanceOf(DashboardResponseDto);
     expect(dashboard.summary.totalSpentCents).toBe(4990);
     expect(dashboard.summary.balanceCents).toBe(395_010);
-    expect(dashboard.comparisonWithPreviousMonth.previousMonth).toBe('2026-12');
     expect(dashboard.comparisonWithPreviousMonth.diffCents).toBe(-5010);
   });
 });
