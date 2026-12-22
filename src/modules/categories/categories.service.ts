@@ -1,41 +1,27 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import {
   isPgForeignKeyViolation,
   isPgUniqueViolation,
 } from '../../common/errors/pg-errors.js';
-import type { CreateCategoryInput, UpdateCategoryInput } from './categories.schemas.js';
-import { Category } from './entities/category.entity.js';
-
-export interface CategoryResponse {
-  id: string;
-  name: string;
-  color: string;
-  monthlyLimitCents: number | null;
-}
+import type { CategoryResponseDto } from './dto/category-response.dto.js';
+import type { CreateCategoryDto } from './dto/create-category.dto.js';
+import type { UpdateCategoryDto } from './dto/update-category.dto.js';
+import { CategoryMapper } from './mappers/category.mapper.js';
+import { CategoriesRepository } from './repositories/categories.repository.js';
 
 @Injectable()
 export class CategoriesService {
-  constructor(
-    @InjectRepository(Category) private readonly categories: Repository<Category>,
-  ) {}
+  constructor(private readonly categoriesRepository: CategoriesRepository) {}
 
-  async findAll(): Promise<CategoryResponse[]> {
-    const rows = await this.categories.find({ order: { name: 'ASC' } });
-    return rows.map((row) => this.toResponse(row));
+  async findAll(): Promise<CategoryResponseDto[]> {
+    const rows = await this.categoriesRepository.findAllOrdered();
+    return CategoryMapper.toResponseDtoList(rows);
   }
 
-  async create(input: CreateCategoryInput): Promise<CategoryResponse> {
+  async create(dto: CreateCategoryDto): Promise<CategoryResponseDto> {
     try {
-      const created = await this.categories.save(
-        this.categories.create({
-          name: input.name,
-          color: input.color,
-          monthlyLimitCents: input.monthlyLimitCents ?? null,
-        }),
-      );
-      return this.toResponse(created);
+      const created = await this.categoriesRepository.createAndSave(dto);
+      return CategoryMapper.toResponseDto(created);
     } catch (error) {
       if (isPgUniqueViolation(error)) {
         throw new ConflictException('Category name already exists');
@@ -44,17 +30,13 @@ export class CategoriesService {
     }
   }
 
-  async update(id: string, input: UpdateCategoryInput): Promise<CategoryResponse> {
+  async update(id: string, dto: UpdateCategoryDto): Promise<CategoryResponseDto> {
     try {
-      const result = await this.categories.update({ id }, input);
-      if (!result.affected) {
-        throw new NotFoundException('Category not found');
-      }
-      const updated = await this.categories.findOneBy({ id });
+      const updated = await this.categoriesRepository.updateById(id, dto);
       if (!updated) {
         throw new NotFoundException('Category not found');
       }
-      return this.toResponse(updated);
+      return CategoryMapper.toResponseDto(updated);
     } catch (error) {
       if (isPgUniqueViolation(error)) {
         throw new ConflictException('Category name already exists');
@@ -65,8 +47,8 @@ export class CategoriesService {
 
   async remove(id: string): Promise<void> {
     try {
-      const result = await this.categories.delete({ id });
-      if (!result.affected) {
+      const deleted = await this.categoriesRepository.deleteById(id);
+      if (!deleted) {
         throw new NotFoundException('Category not found');
       }
     } catch (error) {
@@ -75,14 +57,5 @@ export class CategoriesService {
       }
       throw error;
     }
-  }
-
-  private toResponse(category: Category): CategoryResponse {
-    return {
-      id: category.id,
-      name: category.name,
-      color: category.color,
-      monthlyLimitCents: category.monthlyLimitCents,
-    };
   }
 }
