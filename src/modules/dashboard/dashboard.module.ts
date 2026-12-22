@@ -5,10 +5,11 @@ import { Expense } from '../expenses/entities/expense.entity.js';
 import { Salary } from '../salaries/entities/salary.entity.js';
 import { DashboardController } from './dashboard.controller.js';
 import { DashboardService } from './dashboard.service.js';
+import { DashboardRepository } from './repositories/dashboard.repository.js';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Salary, Category, Expense])],
   controllers: [DashboardController],
-  providers: [DashboardService],
+  providers: [DashboardRepository, DashboardService],
 })
 export class DashboardModule {}
