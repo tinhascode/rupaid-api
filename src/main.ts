@@ -7,6 +7,7 @@ import { AppModule } from './app.module.js';
 import type { Env } from './config/env.schema.js';
 
 async function bootstrap() {
+  process.env.TZ ??= 'America/Sao_Paulo';
   const isProd = process.env.NODE_ENV === 'production';
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

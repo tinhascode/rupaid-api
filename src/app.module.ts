@@ -21,10 +21,14 @@ import { SalariesModule } from './modules/salaries/salaries.module.js';
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => {
         const useSsl = config.get('DATABASE_SSL', { infer: true });
+        const timezone = config.get('TZ', { infer: true });
         return {
           type: 'postgres' as const,
           url: config.get('DATABASE_URL', { infer: true }),
           ssl: useSsl ? { rejectUnauthorized: false } : false,
+          extra: {
+            options: `-c timezone=${timezone}`,
+          },
           autoLoadEntities: true,
           synchronize: false,
         };
