@@ -62,14 +62,47 @@ describe('ExpensesRepository', () => {
     expect(take).toHaveBeenCalledWith(50);
     expect(andWhere).not.toHaveBeenCalled();
 
-    await repo.findFiltered(userId, { month: '2027-01', categoryId: 'c1', limit: 10 });
+    qb.getMany.mockResolvedValueOnce([
+      {
+        id: 'netflix',
+        date: '2026-01-13',
+        amountCents: 3990,
+        recurrence: 'MONTHLY',
+        cancelledAt: null,
+        createdAt: new Date('2026-01-13T00:00:00Z'),
+      },
+      {
+        id: 'mercado',
+        date: '2027-01-10',
+        amountCents: 1000,
+        recurrence: 'NONE',
+        cancelledAt: null,
+        createdAt: new Date('2027-01-10T00:00:00Z'),
+      },
+    ]);
+
+    const monthlyRows = await repo.findFiltered(userId, {
+      month: '2027-01',
+      categoryId: 'c1',
+      limit: 10,
+    });
     expect(andWhere).toHaveBeenCalledWith(
-      'expense.date >= :startDate AND expense.date < :endDate',
+      expect.stringContaining("expense.recurrence = 'NONE'"),
       { startDate: '2027-01-01', endDate: '2027-02-01' },
     );
     expect(andWhere).toHaveBeenCalledWith('expense.categoryId = :categoryId', {
       categoryId: 'c1',
     });
+    expect(monthlyRows).toEqual([
+      expect.objectContaining({
+        expense: expect.objectContaining({ id: 'netflix' }),
+        impact: { occurrenceDate: '2027-01-13', monthAmountCents: 3990 },
+      }),
+      expect.objectContaining({
+        expense: expect.objectContaining({ id: 'mercado' }),
+        impact: { occurrenceDate: '2027-01-10', monthAmountCents: 1000 },
+      }),
+    ]);
 
     const created = await repo.createAndSave(userId, {
       description: 'Mercado',
@@ -78,6 +111,7 @@ describe('ExpensesRepository', () => {
       categoryId: 'c1',
       paymentMethodId,
       type: 'VARIABLE',
+      recurrence: 'NONE',
     });
     expect(created.id).toBe('e1');
     expect(create).toHaveBeenCalledWith({
@@ -87,6 +121,8 @@ describe('ExpensesRepository', () => {
       categoryId: 'c1',
       paymentMethodId,
       type: 'VARIABLE',
+      recurrence: 'NONE',
+      cancelledAt: null,
       userId,
     });
 
@@ -97,6 +133,7 @@ describe('ExpensesRepository', () => {
       categoryId: 'c1',
       paymentMethodId,
       type: 'VARIABLE',
+      recurrence: 'NONE',
     });
     expect(fallbackCreated.id).toBe('e1');
 

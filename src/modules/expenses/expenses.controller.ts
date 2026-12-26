@@ -75,6 +75,7 @@ export class ExpensesController {
       date: body.date,
       amountCents: body.amountCents,
       type: body.type,
+      recurrence: body.recurrence,
     });
     return this.expensesService.create(user.id, body);
   }

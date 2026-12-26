@@ -10,34 +10,36 @@ const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 describe('DashboardRepository', () => {
   it('aggregates salary, categories, category/type sums and previous month total for the user', async () => {
-    const categoryQb = {
-      select: vi.fn().mockReturnThis(),
-      addSelect: vi.fn().mockReturnThis(),
+    const expenseQb = {
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
-      groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([{ categoryId: 'c1', totalCents: '4990' }]),
+      getMany: vi.fn().mockResolvedValue([
+        {
+          categoryId: 'c1',
+          type: 'VARIABLE',
+          amountCents: 4990,
+          date: '2027-01-12',
+          recurrence: 'NONE',
+          cancelledAt: null,
+        },
+        {
+          categoryId: 'c1',
+          type: 'FIXED',
+          amountCents: 12_000,
+          date: '2026-01-13',
+          recurrence: 'YEARLY',
+          cancelledAt: null,
+        },
+        {
+          categoryId: 'c2',
+          type: 'FIXED',
+          amountCents: 10_000,
+          date: '2026-12-05',
+          recurrence: 'NONE',
+          cancelledAt: null,
+        },
+      ]),
     };
-    const typeQb = {
-      select: vi.fn().mockReturnThis(),
-      addSelect: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      andWhere: vi.fn().mockReturnThis(),
-      groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([{ type: 'VARIABLE', totalCents: '4990' }]),
-    };
-    const prevQb = {
-      select: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      andWhere: vi.fn().mockReturnThis(),
-      getRawOne: vi.fn().mockResolvedValue({ totalCents: '10000' }),
-    };
-
-    const createQueryBuilder = vi
-      .fn()
-      .mockReturnValueOnce(categoryQb)
-      .mockReturnValueOnce(typeQb)
-      .mockReturnValueOnce(prevQb);
 
     const findOneBy = vi.fn().mockResolvedValue({
       id: 's1',
@@ -67,7 +69,7 @@ describe('DashboardRepository', () => {
         },
         {
           provide: getRepositoryToken(Expense),
-          useValue: { createQueryBuilder },
+          useValue: { createQueryBuilder: vi.fn(() => expenseQb) },
         },
       ],
     }).compile();
@@ -88,21 +90,20 @@ describe('DashboardRepository', () => {
           monthlyLimitCents: null,
         },
       ],
-      spentByCategory: [{ categoryId: 'c1', totalCents: 4990 }],
-      spentByType: [{ type: 'VARIABLE', totalCents: 4990 }],
-      previousTotalSpentCents: 10_000,
+      spentByCategory: [{ categoryId: 'c1', totalCents: 5990 }],
+      spentByType: [
+        { type: 'VARIABLE', totalCents: 4990 },
+        { type: 'FIXED', totalCents: 1000 },
+      ],
+      previousTotalSpentCents: 11_000,
     });
   });
 
   it('handles null salary and empty raw totals cleanly', async () => {
     const emptyQb = {
-      select: vi.fn().mockReturnThis(),
-      addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
       andWhere: vi.fn().mockReturnThis(),
-      groupBy: vi.fn().mockReturnThis(),
-      getRawMany: vi.fn().mockResolvedValue([]),
-      getRawOne: vi.fn().mockResolvedValue(undefined),
+      getMany: vi.fn().mockResolvedValue([]),
     };
 
     const moduleRef = await Test.createTestingModule({

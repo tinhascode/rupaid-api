@@ -50,7 +50,7 @@ Preencha os campos do `.env`:
 
 ### 3. Rodar a migration inicial
 
-Cria as tabelas `users`, `salaries`, `categories`, `payment_methods` e `expenses` no PostgreSQL, e popula os catálogos fixos:
+Cria as tabelas `users`, `salaries`, `categories`, `payment_methods` e `expenses` no PostgreSQL (incluindo recorrência), e popula os catálogos fixos:
 
 ```bash
 npm run migration:run
@@ -137,9 +137,9 @@ curl http://localhost:3000/dashboard/2027-01 \
 | `PUT` | `/salaries/:month` | Bearer | Cria ou atualiza o salário do mês (`YYYY-MM`) |
 | `GET` | `/categories` | Bearer | Lista o catálogo fixo de categorias |
 | `GET` | `/payment-methods` | Bearer | Lista o catálogo fixo de métodos de pagamento |
-| `GET` | `/expenses` | Bearer | Lista os gastos do usuário (filtros opcionais: `?month=YYYY-MM&categoryId=<uuid>`) |
-| `POST` | `/expenses` | Bearer | Lança um gasto (`amountCents`, `date`, `categoryId`, `paymentMethodId`, `type`) |
-| `PATCH` | `/expenses/:id` | Bearer | Edita um gasto do usuário |
+| `GET` | `/expenses` | Bearer | Lista os gastos do usuário (filtros opcionais: `?month=YYYY-MM&categoryId=<uuid>`). Com `month`, inclui recorrências e o valor do mês |
+| `POST` | `/expenses` | Bearer | Lança um gasto (`amountCents`, `date`, `categoryId`, `paymentMethodId`, `type`, `recurrence` opcional) |
+| `PATCH` | `/expenses/:id` | Bearer | Edita um gasto do usuário (`cancelledAt` cancela ou reativa uma recorrência) |
 | `DELETE` | `/expenses/:id` | Bearer | Remove um gasto do usuário |
 | `GET` | `/dashboard/:month` | Bearer | Métricas consolidadas do mês (`YYYY-MM`) do usuário |
 
@@ -147,6 +147,7 @@ curl http://localhost:3000/dashboard/2027-01 \
 - Todos os valores monetários são inteiros em **centavos** (`R$ 49,90` = `4990`).
 - Categorias e métodos de pagamento são catálogos somente leitura (`PIX`, `CREDIT`, `DEBIT`, `BOLETO`, `VOUCHER`, `CASH`, `TRANSFER`, `OTHER`).
 - `type`: `FIXED` ou `VARIABLE`.
+- `recurrence`: `NONE` (padrão), `MONTHLY` ou `YEARLY`. Mensal cobra o valor cheio todo mês; anual rateia em 12 meses e renova até cancelar com `cancelledAt`.
 - Salários e gastos ficam isolados por usuário autenticado.
 
 ---

@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { QueryFailedError } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,7 @@ describe('ExpensesService', () => {
           provide: ExpensesRepository,
           useValue: {
             findFiltered: vi.fn(),
+            findById: vi.fn(),
             createAndSave: vi.fn(),
             updateById: vi.fn(),
             deleteById: vi.fn(),
@@ -38,15 +39,20 @@ describe('ExpensesService', () => {
   it('lists filtered expenses mapped as ExpenseResponseDto', async () => {
     const findFiltered = vi.fn().mockResolvedValue([
       {
-        id: 'e1',
-        description: 'Supermercado',
-        amountCents: 15_000,
-        date: '2027-01-12',
-        categoryId: 'c1',
-        paymentMethodId,
-        type: 'VARIABLE',
-        category: { id: 'c1', name: 'Alimentacao', color: '#EF4444' },
-        paymentMethod: { id: paymentMethodId, code: 'PIX', name: 'Pix' },
+        expense: {
+          id: 'e1',
+          description: 'Supermercado',
+          amountCents: 15_000,
+          date: '2027-01-12',
+          categoryId: 'c1',
+          paymentMethodId,
+          type: 'VARIABLE',
+          recurrence: 'NONE',
+          cancelledAt: null,
+          category: { id: 'c1', name: 'Alimentacao', color: '#EF4444' },
+          paymentMethod: { id: paymentMethodId, code: 'PIX', name: 'Pix' },
+        },
+        impact: { occurrenceDate: '2027-01-12', monthAmountCents: 15_000 },
       },
     ]);
 
@@ -65,6 +71,8 @@ describe('ExpensesService', () => {
     expect(result[0]).toBeInstanceOf(ExpenseResponseDto);
     expect(result[0].category?.name).toBe('Alimentacao');
     expect(result[0].paymentMethod?.code).toBe('PIX');
+    expect(result[0].occurrenceDate).toBe('2027-01-12');
+    expect(result[0].monthAmountCents).toBe(15_000);
   });
 
   it('creates an expense and maps unknown category/payment method (23503) to 404 NotFound', async () => {
@@ -77,6 +85,8 @@ describe('ExpensesService', () => {
         categoryId: 'c1',
         paymentMethodId,
         type: 'FIXED',
+        recurrence: 'MONTHLY',
+        cancelledAt: null,
         category: { id: 'c1', name: 'Moradia', color: '#3B82F6' },
         paymentMethod: { id: paymentMethodId, code: 'PIX', name: 'Pix' },
       }),
@@ -89,9 +99,11 @@ describe('ExpensesService', () => {
       categoryId: 'c1',
       paymentMethodId,
       type: 'FIXED',
+      recurrence: 'MONTHLY',
     });
     expect(created).toBeInstanceOf(ExpenseResponseDto);
     expect(created.category?.name).toBe('Moradia');
+    expect(created.recurrence).toBe('MONTHLY');
 
     const failService = await createService({
       createAndSave: vi.fn().mockRejectedValue(pgError('23503')),
@@ -104,6 +116,7 @@ describe('ExpensesService', () => {
         categoryId: '11111111-1111-4111-8111-111111111111',
         paymentMethodId,
         type: 'VARIABLE',
+        recurrence: 'NONE',
       }),
     ).rejects.toThrow(NotFoundException);
 
@@ -118,20 +131,28 @@ describe('ExpensesService', () => {
         categoryId: '11111111-1111-4111-8111-111111111111',
         paymentMethodId,
         type: 'VARIABLE',
+        recurrence: 'NONE',
       }),
     ).rejects.toThrow('db down');
   });
 
   it('updates an expense and handles 404 / invalid category FK', async () => {
+    const current = {
+      id: 'e1',
+      description: 'Editado',
+      amountCents: 4000,
+      date: '2027-01-10',
+      categoryId: 'c1',
+      paymentMethodId,
+      type: 'VARIABLE',
+      recurrence: 'NONE',
+      cancelledAt: null,
+    };
     const okService = await createService({
+      findById: vi.fn().mockResolvedValue(current),
       updateById: vi.fn().mockResolvedValue({
-        id: 'e1',
-        description: 'Editado',
+        ...current,
         amountCents: 5000,
-        date: '2027-01-10',
-        categoryId: 'c1',
-        paymentMethodId,
-        type: 'VARIABLE',
       }),
     });
     const updated = await okService.update(userId, 'e1', { amountCents: 5000 });
@@ -139,13 +160,14 @@ describe('ExpensesService', () => {
     expect(updated.category).toBeUndefined();
 
     const notFoundService = await createService({
-      updateById: vi.fn().mockResolvedValue(null),
+      findById: vi.fn().mockResolvedValue(null),
     });
     await expect(
       notFoundService.update(userId, 'e1', { amountCents: 5000 }),
     ).rejects.toThrow(NotFoundException);
 
     const fkService = await createService({
+      findById: vi.fn().mockResolvedValue(current),
       updateById: vi.fn().mockRejectedValue(pgError('23503')),
     });
     await expect(
@@ -153,6 +175,32 @@ describe('ExpensesService', () => {
         categoryId: '11111111-1111-4111-8111-111111111111',
       }),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('rejects cancelledAt on one-time expenses and dates before the start', async () => {
+    const oneTimeService = await createService({
+      findById: vi.fn().mockResolvedValue({
+        id: 'e1',
+        date: '2027-01-10',
+        recurrence: 'NONE',
+        cancelledAt: null,
+      }),
+    });
+    await expect(
+      oneTimeService.update(userId, 'e1', { cancelledAt: '2027-02-01' }),
+    ).rejects.toThrow(BadRequestException);
+
+    const recurringService = await createService({
+      findById: vi.fn().mockResolvedValue({
+        id: 'e2',
+        date: '2027-01-13',
+        recurrence: 'MONTHLY',
+        cancelledAt: null,
+      }),
+    });
+    await expect(
+      recurringService.update(userId, 'e2', { cancelledAt: '2027-01-01' }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('deletes an expense or throws 404 when not found', async () => {

@@ -7,11 +7,7 @@ import request from 'supertest';
 import { QueryFailedError } from 'typeorm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { configureApp } from '../src/app.configure.js';
-import {
-  monthToFirstDay,
-  nextMonthFirstDay,
-  previousMonth,
-} from '../src/common/utils/month.js';
+import { monthToFirstDay, previousMonth } from '../src/common/utils/month.js';
 import { envSchema } from '../src/config/env.schema.js';
 import { AuthController } from '../src/modules/auth/auth.controller.js';
 import { AuthService } from '../src/modules/auth/auth.service.js';
@@ -26,9 +22,13 @@ import { DashboardRepository } from '../src/modules/dashboard/repositories/dashb
 import type { CreateExpenseDto } from '../src/modules/expenses/dto/create-expense.dto.js';
 import type { ListExpensesQueryDto } from '../src/modules/expenses/dto/list-expenses-query.dto.js';
 import type { UpdateExpenseDto } from '../src/modules/expenses/dto/update-expense.dto.js';
-import type { ExpenseType } from '../src/modules/expenses/entities/expense.entity.js';
+import type {
+  ExpenseRecurrence,
+  ExpenseType,
+} from '../src/modules/expenses/entities/expense.entity.js';
 import { ExpensesController } from '../src/modules/expenses/expenses.controller.js';
 import { ExpensesService } from '../src/modules/expenses/expenses.service.js';
+import { expenseMonthImpact } from '../src/modules/expenses/recurrence.js';
 import { ExpensesRepository } from '../src/modules/expenses/repositories/expenses.repository.js';
 import { DatabaseHealthIndicator } from '../src/modules/health/database.health.js';
 import { HealthModule } from '../src/modules/health/health.module.js';
@@ -82,6 +82,8 @@ interface ExpenseRecord {
   paymentMethodId: string;
   paymentMethod: PaymentMethodRecord;
   type: ExpenseType;
+  recurrence: ExpenseRecurrence;
+  cancelledAt: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -207,27 +209,53 @@ describe('Rupaid API (E2E)', () => {
     };
 
     const expensesRepositoryStub = {
+      findById: (ownerId: string, id: string) => {
+        const existing = expensesStore.get(id);
+        if (!existing || existing.userId !== ownerId) return Promise.resolve(null);
+        return Promise.resolve({
+          ...existing,
+          category: categoriesStore.get(existing.categoryId)!,
+          paymentMethod: paymentMethodsStore.get(existing.paymentMethodId)!,
+        });
+      },
       findFiltered: (ownerId: string, query: ListExpensesQueryDto) => {
-        const startDate = query.month ? monthToFirstDay(query.month) : undefined;
-        const endDate = query.month ? nextMonthFirstDay(query.month) : undefined;
+        const owned = [...expensesStore.values()].filter((e) => {
+          if (e.userId !== ownerId) return false;
+          if (query.categoryId && e.categoryId !== query.categoryId) return false;
+          return true;
+        });
 
-        const filtered = [...expensesStore.values()]
-          .filter((e) => {
-            if (e.userId !== ownerId) return false;
-            if (startDate && e.date < startDate) return false;
-            if (endDate && e.date >= endDate) return false;
-            if (query.categoryId && e.categoryId !== query.categoryId) return false;
-            return true;
+        if (!query.month) {
+          const listed = owned
+            .sort((a, b) => b.date.localeCompare(a.date))
+            .slice(0, query.limit)
+            .map((e) => ({
+              ...e,
+              category: categoriesStore.get(e.categoryId)!,
+              paymentMethod: paymentMethodsStore.get(e.paymentMethodId)!,
+            }));
+          return Promise.resolve(listed);
+        }
+
+        const month = query.month;
+        const rows = owned
+          .map((e) => {
+            const impact = expenseMonthImpact(e, month);
+            if (!impact) return null;
+            return {
+              expense: {
+                ...e,
+                category: categoriesStore.get(e.categoryId)!,
+                paymentMethod: paymentMethodsStore.get(e.paymentMethodId)!,
+              },
+              impact,
+            };
           })
-          .sort((a, b) => b.date.localeCompare(a.date))
-          .slice(0, query.limit)
-          .map((e) => ({
-            ...e,
-            category: categoriesStore.get(e.categoryId)!,
-            paymentMethod: paymentMethodsStore.get(e.paymentMethodId)!,
-          }));
+          .filter((row): row is NonNullable<typeof row> => row !== null)
+          .sort((a, b) => b.impact.occurrenceDate.localeCompare(a.impact.occurrenceDate))
+          .slice(0, query.limit);
 
-        return Promise.resolve(filtered);
+        return Promise.resolve(rows);
       },
       createAndSave: (ownerId: string, dto: CreateExpenseDto) => {
         if (!categoriesStore.has(dto.categoryId)) return Promise.reject(pgError('23503'));
@@ -246,6 +274,8 @@ describe('Rupaid API (E2E)', () => {
           paymentMethodId: dto.paymentMethodId,
           paymentMethod: paymentMethodsStore.get(dto.paymentMethodId)!,
           type: dto.type,
+          recurrence: dto.recurrence,
+          cancelledAt: null,
           createdAt: now,
           updatedAt: now,
         };
@@ -268,6 +298,7 @@ describe('Rupaid API (E2E)', () => {
           ...dto,
           categoryId,
           paymentMethodId,
+          cancelledAt: dto.cancelledAt === undefined ? existing.cancelledAt : dto.cancelledAt,
           category: categoriesStore.get(categoryId)!,
           paymentMethod: paymentMethodsStore.get(paymentMethodId)!,
           updatedAt: new Date(),
@@ -286,27 +317,30 @@ describe('Rupaid API (E2E)', () => {
     const dashboardRepositoryStub = {
       getMonthlySnapshot: (ownerId: string, month: string) => {
         const startDate = monthToFirstDay(month);
-        const endDate = nextMonthFirstDay(month);
         const prevMonth = previousMonth(month);
-        const prevStartDate = monthToFirstDay(prevMonth);
 
         const salary = salariesStore.get(salaryKey(ownerId, startDate)) ?? null;
         const categories = [...categoriesStore.values()].sort((a, b) =>
           a.name.localeCompare(b.name),
         );
 
-        const currentExpenses = [...expensesStore.values()].filter(
-          (e) => e.userId === ownerId && e.date >= startDate && e.date < endDate,
-        );
-        const previousExpenses = [...expensesStore.values()].filter(
-          (e) => e.userId === ownerId && e.date >= prevStartDate && e.date < startDate,
-        );
+        const owned = [...expensesStore.values()].filter((e) => e.userId === ownerId);
+        const currentImpacts = owned
+          .map((exp) => ({ exp, impact: expenseMonthImpact(exp, month) }))
+          .filter((row) => row.impact !== null);
+        const previousTotalSpentCents = owned.reduce((sum, exp) => {
+          const impact = expenseMonthImpact(exp, prevMonth);
+          return sum + (impact?.monthAmountCents ?? 0);
+        }, 0);
 
         const catMap = new Map<string, number>();
         const typeMap = new Map<ExpenseType, number>();
-        for (const exp of currentExpenses) {
-          catMap.set(exp.categoryId, (catMap.get(exp.categoryId) ?? 0) + exp.amountCents);
-          typeMap.set(exp.type, (typeMap.get(exp.type) ?? 0) + exp.amountCents);
+        for (const { exp, impact } of currentImpacts) {
+          catMap.set(
+            exp.categoryId,
+            (catMap.get(exp.categoryId) ?? 0) + impact!.monthAmountCents,
+          );
+          typeMap.set(exp.type, (typeMap.get(exp.type) ?? 0) + impact!.monthAmountCents);
         }
 
         return Promise.resolve({
@@ -329,10 +363,7 @@ describe('Rupaid API (E2E)', () => {
             type,
             totalCents,
           })),
-          previousTotalSpentCents: previousExpenses.reduce(
-            (sum, exp) => sum + exp.amountCents,
-            0,
-          ),
+          previousTotalSpentCents,
         });
       },
     };
@@ -575,6 +606,89 @@ describe('Rupaid API (E2E)', () => {
         .delete(`/expenses/${exp1.body.id}`)
         .set('Authorization', `Bearer ${token}`)
         .expect(204);
+    });
+
+    it('lists monthly and yearly recurrences in the month view and dashboard', async () => {
+      await request(app.getHttpServer())
+        .post('/expenses')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          description: 'Netflix',
+          amountCents: 3990,
+          date: '2026-01-13',
+          categoryId: foodCategoryId,
+          paymentMethodId: creditMethodId,
+          type: 'FIXED',
+          recurrence: 'MONTHLY',
+        })
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.recurrence).toBe('MONTHLY');
+          expect(res.body.cancelledAt).toBeNull();
+        });
+
+      const yearly = await request(app.getHttpServer())
+        .post('/expenses')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          description: 'HBO Max',
+          amountCents: 12_000,
+          date: '2027-01-13',
+          categoryId: foodCategoryId,
+          paymentMethodId: creditMethodId,
+          type: 'FIXED',
+          recurrence: 'YEARLY',
+        })
+        .expect(201);
+
+      await request(app.getHttpServer())
+        .get('/expenses?month=2027-02')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body).toHaveLength(2);
+          const netflix = res.body.find(
+            (item: { description: string }) => item.description === 'Netflix',
+          );
+          const hbo = res.body.find(
+            (item: { description: string }) => item.description === 'HBO Max',
+          );
+          expect(netflix).toMatchObject({
+            occurrenceDate: '2027-02-13',
+            monthAmountCents: 3990,
+          });
+          expect(hbo).toMatchObject({
+            occurrenceDate: '2027-02-13',
+            monthAmountCents: 1000,
+          });
+        });
+
+      await request(app.getHttpServer())
+        .get('/dashboard/2027-02')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.summary.totalSpentCents).toBe(4990);
+        });
+
+      await request(app.getHttpServer())
+        .patch(`/expenses/${yearly.body.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ cancelledAt: '2027-02-20' })
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.cancelledAt).toBe('2027-02-20');
+        });
+
+      await request(app.getHttpServer())
+        .get('/expenses?month=2027-03')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.map((item: { description: string }) => item.description)).toEqual([
+            'Netflix',
+          ]);
+        });
     });
   });
 

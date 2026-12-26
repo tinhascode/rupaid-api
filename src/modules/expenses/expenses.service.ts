@@ -1,11 +1,38 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { isPgForeignKeyViolation } from '../../common/errors/pg-errors.js';
 import type { CreateExpenseDto } from './dto/create-expense.dto.js';
 import type { ExpenseResponseDto } from './dto/expense-response.dto.js';
 import type { ListExpensesQueryDto } from './dto/list-expenses-query.dto.js';
 import type { UpdateExpenseDto } from './dto/update-expense.dto.js';
+import type { Expense } from './entities/expense.entity.js';
 import { ExpenseMapper } from './mappers/expense.mapper.js';
-import { ExpensesRepository } from './repositories/expenses.repository.js';
+import { expenseMonthImpact } from './recurrence.js';
+import {
+  type ExpenseMonthRow,
+  ExpensesRepository,
+} from './repositories/expenses.repository.js';
+
+function isMonthRow(row: Expense | ExpenseMonthRow): row is ExpenseMonthRow {
+  return 'expense' in row && 'impact' in row;
+}
+
+function assertRecurrenceState(expense: {
+  date: string;
+  recurrence: Expense['recurrence'];
+  cancelledAt: string | null;
+}): void {
+  if (expense.cancelledAt && expense.recurrence === 'NONE') {
+    throw new BadRequestException('cancelledAt is only allowed for recurring expenses');
+  }
+  if (expense.cancelledAt && expense.cancelledAt < expense.date) {
+    throw new BadRequestException('cancelledAt must be on or after the expense date');
+  }
+}
 
 @Injectable()
 export class ExpensesService {
@@ -25,12 +52,26 @@ export class ExpensesService {
       limit: query.limit,
       count: rows.length,
     });
-    return ExpenseMapper.toResponseDtoList(rows);
+
+    if (query.month) {
+      return rows.map((row) => {
+        if (isMonthRow(row)) {
+          return ExpenseMapper.toResponseDto(row.expense, row.impact);
+        }
+        const impact = expenseMonthImpact(row, query.month!);
+        return ExpenseMapper.toResponseDto(row, impact ?? undefined);
+      });
+    }
+
+    return (rows as Expense[]).map((row) => ExpenseMapper.toResponseDto(row));
   }
 
   async create(userId: string, dto: CreateExpenseDto): Promise<ExpenseResponseDto> {
     try {
-      const created = await this.expensesRepository.createAndSave(userId, dto);
+      const created = await this.expensesRepository.createAndSave(userId, {
+        ...dto,
+        recurrence: dto.recurrence ?? 'NONE',
+      });
       this.logger.log('Expense created', {
         userId,
         expenseId: created.id,
@@ -39,6 +80,7 @@ export class ExpensesService {
         amountCents: created.amountCents,
         date: created.date,
         type: created.type,
+        recurrence: created.recurrence,
       });
       return ExpenseMapper.toResponseDto(created);
     } catch (error) {
@@ -59,6 +101,18 @@ export class ExpensesService {
     id: string,
     dto: UpdateExpenseDto,
   ): Promise<ExpenseResponseDto> {
+    const current = await this.expensesRepository.findById(userId, id);
+    if (!current) {
+      this.logger.warn('Expense not found for update', { userId, expenseId: id });
+      throw new NotFoundException('Expense not found');
+    }
+
+    assertRecurrenceState({
+      date: dto.date ?? current.date,
+      recurrence: dto.recurrence ?? current.recurrence,
+      cancelledAt: dto.cancelledAt === undefined ? current.cancelledAt : dto.cancelledAt,
+    });
+
     try {
       const updated = await this.expensesRepository.updateById(userId, id, dto);
       if (!updated) {

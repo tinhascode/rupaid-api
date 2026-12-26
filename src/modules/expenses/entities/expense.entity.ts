@@ -15,6 +15,9 @@ import { PaymentMethod } from '../../payment-methods/entities/payment-method.ent
 export const EXPENSE_TYPES = ['FIXED', 'VARIABLE'] as const;
 export type ExpenseType = (typeof EXPENSE_TYPES)[number];
 
+export const EXPENSE_RECURRENCES = ['NONE', 'MONTHLY', 'YEARLY'] as const;
+export type ExpenseRecurrence = (typeof EXPENSE_RECURRENCES)[number];
+
 @Entity('expenses')
 @Index('idx_expenses_date_category', ['date', 'categoryId'])
 @Index('idx_expenses_user_date', ['userId', 'date'])
@@ -56,6 +59,12 @@ export class Expense {
 
   @Column({ type: 'varchar', length: 16 })
   type: ExpenseType;
+
+  @Column({ type: 'varchar', length: 16, default: 'NONE' })
+  recurrence: ExpenseRecurrence;
+
+  @Column({ name: 'cancelled_at', type: 'date', nullable: true })
+  cancelledAt: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
