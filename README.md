@@ -135,8 +135,9 @@ curl http://localhost:3000/dashboard/2027-01 \
 | `GET` | `/health` | Pública | Verifica se o processo está no ar |
 | `GET` | `/ready` | Pública | Verifica se o banco responde (`SELECT 1`) |
 | `POST` | `/auth/login` | Pública | Autentica e retorna o JWT (`200 OK`) |
-| `GET` | `/salaries/:month` | Bearer | Consulta o salário do mês (`YYYY-MM`) |
-| `PUT` | `/salaries/:month` | Bearer | Cria ou atualiza o salário do mês (`YYYY-MM`) |
+| `GET` | `/salaries` | Bearer | Histórico de salários, do mais recente para o mais antigo |
+| `GET` | `/salaries/:month` | Bearer | Consulta o salário vigente no mês (`YYYY-MM`), repetindo o último valor cadastrado |
+| `PUT` | `/salaries/:month` | Bearer | Define o salário a partir do mês (`YYYY-MM`); os meses seguintes seguem esse valor até nova atualização |
 | `GET` | `/categories` | Bearer | Lista o catálogo fixo de categorias |
 | `GET` | `/payment-methods` | Bearer | Lista o catálogo fixo de métodos de pagamento |
 | `GET` | `/expenses` | Bearer | Lista os gastos do usuário (filtros opcionais: `?month=YYYY-MM&categoryId=<uuid>`). Com `month`, inclui recorrências e o valor do mês |
@@ -159,6 +160,7 @@ curl http://localhost:3000/dashboard/2027-01 \
 - Categorias e métodos de pagamento são catálogos somente leitura (`PIX`, `CREDIT`, `DEBIT`, `BOLETO`, `VOUCHER`, `CASH`, `TRANSFER`, `OTHER`).
 - `type`: `FIXED` ou `VARIABLE`.
 - `recurrence`: `NONE` (padrão), `MONTHLY` ou `YEARLY`. Mensal cobra o valor cheio todo mês; anual rateia em 12 meses e renova até cancelar com `cancelledAt`.
+- Salário vale a partir do mês em que foi definido e segue nos meses seguintes até você atualizar. A versão anterior fica em `GET /salaries`.
 - Salários e gastos ficam isolados por usuário autenticado.
 
 ---

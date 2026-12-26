@@ -189,6 +189,20 @@ describe('Rupaid API (E2E)', () => {
         Promise.resolve(
           salariesStore.get(salaryKey(ownerId, firstDay)) ?? null,
         ),
+      findEffectiveByFirstDay: (ownerId: string, firstDay: string) => {
+        const match = [...salariesStore.values()]
+          .filter(
+            (salary) => salary.userId === ownerId && salary.month <= firstDay,
+          )
+          .sort((a, b) => b.month.localeCompare(a.month))[0];
+        return Promise.resolve(match ?? null);
+      },
+      listByUser: (ownerId: string) =>
+        Promise.resolve(
+          [...salariesStore.values()]
+            .filter((salary) => salary.userId === ownerId)
+            .sort((a, b) => b.month.localeCompare(a.month)),
+        ),
       upsertByFirstDay: (
         ownerId: string,
         firstDay: string,
@@ -496,7 +510,12 @@ describe('Rupaid API (E2E)', () => {
         const startDate = monthToFirstDay(month);
         const prevMonth = previousMonth(month);
 
-        const salary = salariesStore.get(salaryKey(ownerId, startDate)) ?? null;
+        const salary =
+          [...salariesStore.values()]
+            .filter(
+              (item) => item.userId === ownerId && item.month <= startDate,
+            )
+            .sort((a, b) => b.month.localeCompare(a.month))[0] ?? null;
         const categories = [...categoriesStore.values()].sort((a, b) =>
           a.name.localeCompare(b.name),
         );
@@ -733,6 +752,53 @@ describe('Rupaid API (E2E)', () => {
         .expect(200)
         .expect((res) => {
           expect(res.body.discountsCents).toBe(200_000);
+        });
+
+      await request(app.getHttpServer())
+        .get('/salaries/2027-02')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body).toMatchObject({
+            month: '2027-02',
+            effectiveFrom: '2027-01',
+            netCents: 800_000,
+          });
+        });
+
+      await request(app.getHttpServer())
+        .put('/salaries/2027-03')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ grossCents: 1_200_000, netCents: 900_000 })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .get('/salaries/2027-02')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.netCents).toBe(800_000);
+        });
+
+      await request(app.getHttpServer())
+        .get('/salaries')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body).toMatchObject([
+            {
+              effectiveFrom: '2027-03',
+              effectiveUntil: null,
+              current: true,
+              netCents: 900_000,
+            },
+            {
+              effectiveFrom: '2027-01',
+              effectiveUntil: '2027-02',
+              current: false,
+              netCents: 800_000,
+            },
+          ]);
         });
     });
   });

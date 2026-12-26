@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { LessThanOrEqual, Repository } from 'typeorm';
 import {
   monthToFirstDay,
   nextMonthFirstDay,
@@ -37,7 +37,10 @@ export class DashboardRepository {
     const prevStartDate = monthToFirstDay(prevMonth);
 
     const [salary, categories, expenses] = await Promise.all([
-      this.salaries.findOneBy({ userId, month: startDate }),
+      this.salaries.findOne({
+        where: { userId, month: LessThanOrEqual(startDate) },
+        order: { month: 'DESC' },
+      }),
       this.categories.find({ order: { name: 'ASC' } }),
       this.expenses
         .createQueryBuilder('expense')

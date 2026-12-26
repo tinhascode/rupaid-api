@@ -9,6 +9,8 @@ const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 describe('SalariesRepository', () => {
   it('finds by user and firstDay and upserts by userId+month conflict path', async () => {
     const findOneBy = vi.fn().mockResolvedValue(null);
+    const findOne = vi.fn().mockResolvedValue(null);
+    const find = vi.fn().mockResolvedValue([]);
     const upsert = vi.fn().mockResolvedValue(undefined);
     const findOneByOrFail = vi.fn().mockResolvedValue({
       id: 's1',
@@ -23,7 +25,7 @@ describe('SalariesRepository', () => {
         SalariesRepository,
         {
           provide: getRepositoryToken(Salary),
-          useValue: { findOneBy, upsert, findOneByOrFail },
+          useValue: { findOneBy, findOne, find, upsert, findOneByOrFail },
         },
       ],
     }).compile();
@@ -32,6 +34,12 @@ describe('SalariesRepository', () => {
 
     expect(await repo.findByFirstDay(userId, '2027-01-01')).toBeNull();
     expect(findOneBy).toHaveBeenCalledWith({ userId, month: '2027-01-01' });
+    expect(await repo.findEffectiveByFirstDay(userId, '2027-03-01')).toBeNull();
+    expect(findOne).toHaveBeenCalledWith({
+      where: { userId, month: expect.anything() },
+      order: { month: 'DESC' },
+    });
+    expect(await repo.listByUser(userId)).toEqual([]);
 
     const saved = await repo.upsertByFirstDay(userId, '2027-01-01', {
       grossCents: 1_000_000,

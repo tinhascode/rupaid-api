@@ -1,6 +1,9 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { monthToFirstDay } from '../../common/utils/month.js';
-import type { SalaryResponseDto } from './dto/salary-response.dto.js';
+import type {
+  SalaryHistoryItemDto,
+  SalaryResponseDto,
+} from './dto/salary-response.dto.js';
 import type { UpsertSalaryDto } from './dto/upsert-salary.dto.js';
 import { SalaryMapper } from './mappers/salary.mapper.js';
 import { SalariesRepository } from './repositories/salaries.repository.js';
@@ -12,7 +15,7 @@ export class SalariesService {
   constructor(private readonly salariesRepository: SalariesRepository) {}
 
   async findByMonth(userId: string, month: string): Promise<SalaryResponseDto> {
-    const record = await this.salariesRepository.findByFirstDay(
+    const record = await this.salariesRepository.findEffectiveByFirstDay(
       userId,
       monthToFirstDay(month),
     );
@@ -21,7 +24,16 @@ export class SalariesService {
       throw new NotFoundException(`Salary not found for month ${month}`);
     }
     this.logger.debug('Salary retrieved', { userId, month, salaryId: record.id });
-    return SalaryMapper.toResponseDto(record);
+    return SalaryMapper.toResponseDto(record, month);
+  }
+
+  async listHistory(userId: string): Promise<SalaryHistoryItemDto[]> {
+    const records = await this.salariesRepository.listByUser(userId);
+    this.logger.debug('Salary history retrieved', {
+      userId,
+      count: records.length,
+    });
+    return SalaryMapper.toHistory(records);
   }
 
   async upsert(
@@ -41,6 +53,6 @@ export class SalariesService {
       grossCents: saved.grossCents,
       netCents: saved.netCents,
     });
-    return SalaryMapper.toResponseDto(saved);
+    return SalaryMapper.toResponseDto(saved, month);
   }
 }

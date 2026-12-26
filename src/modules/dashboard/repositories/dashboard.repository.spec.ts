@@ -41,7 +41,7 @@ describe('DashboardRepository', () => {
       ]),
     };
 
-    const findOneBy = vi.fn().mockResolvedValue({
+    const findOne = vi.fn().mockResolvedValue({
       id: 's1',
       month: '2027-01-01',
       grossCents: 500_000,
@@ -53,7 +53,7 @@ describe('DashboardRepository', () => {
         DashboardRepository,
         {
           provide: getRepositoryToken(Salary),
-          useValue: { findOneBy },
+          useValue: { findOne },
         },
         {
           provide: getRepositoryToken(Category),
@@ -77,7 +77,10 @@ describe('DashboardRepository', () => {
     const repo = moduleRef.get(DashboardRepository);
     const snapshot = await repo.getMonthlySnapshot(userId, '2027-01');
 
-    expect(findOneBy).toHaveBeenCalledWith({ userId, month: '2027-01-01' });
+    expect(findOne).toHaveBeenCalledWith({
+      where: { userId, month: expect.anything() },
+      order: { month: 'DESC' },
+    });
     expect(snapshot).toEqual({
       month: '2027-01',
       previousMonth: '2026-12',
@@ -111,7 +114,7 @@ describe('DashboardRepository', () => {
         DashboardRepository,
         {
           provide: getRepositoryToken(Salary),
-          useValue: { findOneBy: vi.fn().mockResolvedValue(null) },
+          useValue: { findOne: vi.fn().mockResolvedValue(null) },
         },
         {
           provide: getRepositoryToken(Category),

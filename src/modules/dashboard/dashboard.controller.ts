@@ -15,7 +15,11 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get(':month')
-  @ApiOperation({ summary: 'Retorna metricas financeiras consolidadas do mes (YYYY-MM)' })
+  @ApiOperation({
+    summary: 'Retorna metricas financeiras consolidadas do mes (YYYY-MM)',
+    description:
+      'Usa o salario vigente no mes: o ultimo valor definido nele ou em um mes anterior.',
+  })
   @ApiOkResponse({ type: DashboardResponseDto })
   getMonthlyDashboard(
     @CurrentUser() user: AuthUser,

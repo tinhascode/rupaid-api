@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
-import { SalaryResponseDto } from './dto/salary-response.dto.js';
+import { SalaryHistoryItemDto, SalaryResponseDto } from './dto/salary-response.dto.js';
 import { upsertSalaryDtoSchema } from './dto/upsert-salary.dto.js';
 import { SalariesRepository } from './repositories/salaries.repository.js';
 import { SalariesService } from './salaries.service.js';
@@ -22,8 +22,8 @@ describe('SalariesService', () => {
     ).toBe(false);
   });
 
-  it('returns SalaryResponseDto when salary exists and throws 404 when missing', async () => {
-    const findByFirstDay = vi
+  it('returns the salary in effect for the month and throws 404 when none exists yet', async () => {
+    const findEffectiveByFirstDay = vi
       .fn()
       .mockResolvedValueOnce({
         id: 'sal-1',
@@ -38,18 +38,74 @@ describe('SalariesService', () => {
         SalariesService,
         {
           provide: SalariesRepository,
-          useValue: { findByFirstDay, upsertByFirstDay: vi.fn() },
+          useValue: {
+            findEffectiveByFirstDay,
+            upsertByFirstDay: vi.fn(),
+            listByUser: vi.fn(),
+          },
         },
       ],
     }).compile();
 
     const service = moduleRef.get(SalariesService);
-    const found = await service.findByMonth(userId, '2027-01');
-    expect(findByFirstDay).toHaveBeenCalledWith(userId, '2027-01-01');
+    const found = await service.findByMonth(userId, '2027-03');
+    expect(findEffectiveByFirstDay).toHaveBeenCalledWith(userId, '2027-03-01');
     expect(found).toBeInstanceOf(SalaryResponseDto);
-    expect(found.discountsCents).toBe(200_000);
+    expect(found).toMatchObject({
+      month: '2027-03',
+      effectiveFrom: '2027-01',
+      discountsCents: 200_000,
+    });
 
-    await expect(service.findByMonth(userId, '2027-02')).rejects.toThrow(NotFoundException);
+    await expect(service.findByMonth(userId, '2026-12')).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
+  it('lists salary history with the previous version closed by the next change', async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        SalariesService,
+        {
+          provide: SalariesRepository,
+          useValue: {
+            findEffectiveByFirstDay: vi.fn(),
+            upsertByFirstDay: vi.fn(),
+            listByUser: vi.fn().mockResolvedValue([
+              {
+                id: 'sal-2',
+                month: '2027-03-01',
+                grossCents: 1_200_000,
+                netCents: 900_000,
+              },
+              {
+                id: 'sal-1',
+                month: '2027-01-01',
+                grossCents: 1_000_000,
+                netCents: 800_000,
+              },
+            ]),
+          },
+        },
+      ],
+    }).compile();
+
+    const history = await moduleRef.get(SalariesService).listHistory(userId);
+    expect(history[0]).toBeInstanceOf(SalaryHistoryItemDto);
+    expect(history).toMatchObject([
+      {
+        id: 'sal-2',
+        effectiveFrom: '2027-03',
+        effectiveUntil: null,
+        current: true,
+      },
+      {
+        id: 'sal-1',
+        effectiveFrom: '2027-01',
+        effectiveUntil: '2027-02',
+        current: false,
+      },
+    ]);
   });
 
   it('upserts salary normalized to day 1 and returns SalaryResponseDto', async () => {
@@ -65,7 +121,11 @@ describe('SalariesService', () => {
         SalariesService,
         {
           provide: SalariesRepository,
-          useValue: { findByFirstDay: vi.fn(), upsertByFirstDay },
+          useValue: {
+            findEffectiveByFirstDay: vi.fn(),
+            upsertByFirstDay,
+            listByUser: vi.fn(),
+          },
         },
       ],
     }).compile();
@@ -84,6 +144,7 @@ describe('SalariesService', () => {
     expect(result).toEqual({
       id: 'sal-1',
       month: '2027-01',
+      effectiveFrom: '2027-01',
       grossCents: 1_000_000,
       netCents: 780_000,
       discountsCents: 220_000,
