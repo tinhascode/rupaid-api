@@ -2,7 +2,7 @@
 
 API pessoal de controle financeiro construída com **NestJS 12** (ESM), **TypeORM**, **PostgreSQL (Supabase)**, **`@nestjs/authentication`**, **Zod** e **Swagger**.
 
-Permite registrar salário bruto/líquido por mês, gerenciar categorias (com limite mensal opcional), lançar gastos em centavos e consultar métricas consolidadas no dashboard mensal.
+Permite registrar salário bruto/líquido por mês, lançar gastos em centavos nas categorias e métodos de pagamento do catálogo, e consultar métricas consolidadas no dashboard mensal. Cada usuário autenticado vê apenas os próprios salários e gastos.
 
 ---
 
@@ -36,6 +36,8 @@ Preencha os campos do `.env`:
 | --- | --- | --- | --- |
 | `NODE_ENV` | Não | `development` | `development`, `test` ou `production` |
 | `PORT` | Não | `3000` | Porta HTTP da API |
+| `TZ` | Não | `America/Sao_Paulo` | Fuso horário da aplicação e da sessão PostgreSQL |
+| `LOG_LEVEL` | Não | `log` | Nível mínimo de log: `debug`, `log`, `warn` ou `error`. Em produção use `log`; para investigar um problema, mude temporariamente para `debug` |
 | `DATABASE_URL` | **Sim** | `postgresql://...` | Connection string do Supabase (ver [docs/supabase.md](docs/supabase.md)) |
 | `DATABASE_SSL` | Não | `true` | Mantém SSL ativo para conexão com Supabase (`false` apenas para Postgres local sem SSL) |
 | `JWT_SECRET` | **Sim** | *(mín. 32 chars)* | Chave HS256 para assinar tokens. Gere com `openssl rand -base64 32` |
@@ -48,7 +50,7 @@ Preencha os campos do `.env`:
 
 ### 3. Rodar a migration inicial
 
-Cria as tabelas `users`, `salaries`, `categories` e `expenses` no PostgreSQL:
+Cria as tabelas `users`, `salaries`, `categories`, `payment_methods` e `expenses` no PostgreSQL, e popula os catálogos fixos:
 
 ```bash
 npm run migration:run
@@ -56,7 +58,7 @@ npm run migration:run
 
 ### 4. Criar seu usuário (seed)
 
-Executa o seed idempotente usando `SEED_EMAIL` e `SEED_PASSWORD` do `.env` (se o usuário já existir, apenas atualiza a senha):
+Executa o seed idempotente usando `SEED_EMAIL` e `SEED_PASSWORD` do `.env` (se o usuário já existir, apenas atualiza a senha) e garante os catálogos de categorias e métodos de pagamento:
 
 ```bash
 npm run seed
@@ -111,11 +113,11 @@ curl -X PUT http://localhost:3000/salaries/2027-01 \
   -H "Content-Type: application/json" \
   -d '{"grossCents": 1000000, "netCents": 780000}'
 
-# Criar categoria
-curl -X POST http://localhost:3000/categories \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Alimentacao", "color": "#EF4444", "monthlyLimitCents": 120000}'
+# Listar categorias e metodos de pagamento do catalogo
+curl http://localhost:3000/categories \
+  -H "Authorization: Bearer $TOKEN"
+curl http://localhost:3000/payment-methods \
+  -H "Authorization: Bearer $TOKEN"
 
 # Consultar dashboard do mês
 curl http://localhost:3000/dashboard/2027-01 \
@@ -133,20 +135,19 @@ curl http://localhost:3000/dashboard/2027-01 \
 | `POST` | `/auth/login` | Pública | Autentica e retorna o JWT (`200 OK`) |
 | `GET` | `/salaries/:month` | Bearer | Consulta o salário do mês (`YYYY-MM`) |
 | `PUT` | `/salaries/:month` | Bearer | Cria ou atualiza o salário do mês (`YYYY-MM`) |
-| `GET` | `/categories` | Bearer | Lista categorias ordenadas por nome |
-| `POST` | `/categories` | Bearer | Cria categoria (`name`, `color` hex, `monthlyLimitCents?`) |
-| `PATCH` | `/categories/:id` | Bearer | Edita uma categoria |
-| `DELETE` | `/categories/:id` | Bearer | Remove categoria sem gastos vinculados (`409` se houver gastos) |
-| `GET` | `/expenses` | Bearer | Lista gastos (filtros opcionais: `?month=YYYY-MM&categoryId=<uuid>`) |
-| `POST` | `/expenses` | Bearer | Lança um gasto (`amountCents`, `date`, `categoryId`, `paymentMethod`, `type`) |
-| `PATCH` | `/expenses/:id` | Bearer | Edita um gasto |
-| `DELETE` | `/expenses/:id` | Bearer | Remove um gasto |
-| `GET` | `/dashboard/:month` | Bearer | Métricas consolidadas do mês (`YYYY-MM`) |
+| `GET` | `/categories` | Bearer | Lista o catálogo fixo de categorias |
+| `GET` | `/payment-methods` | Bearer | Lista o catálogo fixo de métodos de pagamento |
+| `GET` | `/expenses` | Bearer | Lista os gastos do usuário (filtros opcionais: `?month=YYYY-MM&categoryId=<uuid>`) |
+| `POST` | `/expenses` | Bearer | Lança um gasto (`amountCents`, `date`, `categoryId`, `paymentMethodId`, `type`) |
+| `PATCH` | `/expenses/:id` | Bearer | Edita um gasto do usuário |
+| `DELETE` | `/expenses/:id` | Bearer | Remove um gasto do usuário |
+| `GET` | `/dashboard/:month` | Bearer | Métricas consolidadas do mês (`YYYY-MM`) do usuário |
 
 **Convenções importantes:**
 - Todos os valores monetários são inteiros em **centavos** (`R$ 49,90` = `4990`).
-- `paymentMethod`: `PIX`, `DEBIT`, `CREDIT`, `CASH` ou `OTHER`.
+- Categorias e métodos de pagamento são catálogos somente leitura (`PIX`, `CREDIT`, `DEBIT`, `BOLETO`, `VOUCHER`, `CASH`, `TRANSFER`, `OTHER`).
 - `type`: `FIXED` ou `VARIABLE`.
+- Salários e gastos ficam isolados por usuário autenticado.
 
 ---
 
@@ -165,6 +166,17 @@ npm run migration:revert   # Reverte a última migration aplicada
 npm run migration:generate -- src/database/migrations/NomeDaMigration
 npm run seed               # Cria/atualiza o usuário pessoal definido no .env
 ```
+
+### Logs para debug em produção
+
+A API usa o `Logger` do NestJS com saída JSON em produção. Cada requisição deixa um rastro em camadas:
+
+1. **`HttpLoggingInterceptor`** — método, URL, controller, handler, status, duração e `userId` (ignora `/health` e `/ready`)
+2. **Controller** — rota chamada e parâmetros relevantes (`debug`)
+3. **Service** — regra de negócio, conflitos e recursos inexistentes
+4. **Repository** — consulta executada no banco (`debug`)
+
+Erros `4xx` e `5xx` também passam pelo `GlobalExceptionFilter`. Senhas, tokens e o header `Authorization` são mascarados automaticamente.
 
 ### Visualizar cobertura linha por linha (coverage)
 
