@@ -4,12 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { Expense } from '../entities/expense.entity.js';
 import { ExpensesRepository } from './expenses.repository.js';
 
+const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const paymentMethodId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
 describe('ExpensesRepository', () => {
-  it('filters expenses with optional month/categoryId/limit and supports create/update/delete', async () => {
+  it('filters expenses by owner and supports create/update/delete scoped to the user', async () => {
     const andWhere = vi.fn().mockReturnThis();
     const take = vi.fn().mockReturnThis();
+    const where = vi.fn().mockReturnThis();
     const qb = {
       leftJoinAndSelect: vi.fn().mockReturnThis(),
+      where,
       orderBy: vi.fn().mockReturnThis(),
       addOrderBy: vi.fn().mockReturnThis(),
       take,
@@ -52,11 +57,12 @@ describe('ExpensesRepository', () => {
 
     const repo = moduleRef.get(ExpensesRepository);
 
-    await repo.findFiltered({ limit: 50 });
+    await repo.findFiltered(userId, { limit: 50 });
+    expect(where).toHaveBeenCalledWith('expense.userId = :userId', { userId });
     expect(take).toHaveBeenCalledWith(50);
     expect(andWhere).not.toHaveBeenCalled();
 
-    await repo.findFiltered({ month: '2027-01', categoryId: 'c1', limit: 10 });
+    await repo.findFiltered(userId, { month: '2027-01', categoryId: 'c1', limit: 10 });
     expect(andWhere).toHaveBeenCalledWith(
       'expense.date >= :startDate AND expense.date < :endDate',
       { startDate: '2027-01-01', endDate: '2027-02-01' },
@@ -65,33 +71,43 @@ describe('ExpensesRepository', () => {
       categoryId: 'c1',
     });
 
-    const created = await repo.createAndSave({
+    const created = await repo.createAndSave(userId, {
       description: 'Mercado',
       amountCents: 1000,
       date: '2027-01-10',
       categoryId: 'c1',
-      paymentMethod: 'PIX',
+      paymentMethodId,
       type: 'VARIABLE',
     });
     expect(created.id).toBe('e1');
+    expect(create).toHaveBeenCalledWith({
+      description: 'Mercado',
+      amountCents: 1000,
+      date: '2027-01-10',
+      categoryId: 'c1',
+      paymentMethodId,
+      type: 'VARIABLE',
+      userId,
+    });
 
-    // Fallback when findOne returns null after save
-    const fallbackCreated = await repo.createAndSave({
+    const fallbackCreated = await repo.createAndSave(userId, {
       description: 'Fallback',
       amountCents: 1000,
       date: '2027-01-10',
       categoryId: 'c1',
-      paymentMethod: 'PIX',
+      paymentMethodId,
       type: 'VARIABLE',
     });
     expect(fallbackCreated.id).toBe('e1');
 
-    expect(await repo.updateById('e1', { amountCents: 2000 })).toMatchObject({
+    expect(await repo.updateById(userId, 'e1', { amountCents: 2000 })).toMatchObject({
       description: 'Editado',
     });
-    expect(await repo.updateById('missing', { amountCents: 2000 })).toBeNull();
+    expect(update).toHaveBeenCalledWith({ id: 'e1', userId }, { amountCents: 2000 });
+    expect(await repo.updateById(userId, 'missing', { amountCents: 2000 })).toBeNull();
 
-    expect(await repo.deleteById('e1')).toBe(true);
-    expect(await repo.deleteById('missing')).toBe(false);
+    expect(await repo.deleteById(userId, 'e1')).toBe(true);
+    expect(del).toHaveBeenCalledWith({ id: 'e1', userId });
+    expect(await repo.deleteById(userId, 'missing')).toBe(false);
   });
 });

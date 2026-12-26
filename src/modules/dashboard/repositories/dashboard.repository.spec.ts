@@ -6,12 +6,15 @@ import { Expense } from '../../expenses/entities/expense.entity.js';
 import { Salary } from '../../salaries/entities/salary.entity.js';
 import { DashboardRepository } from './dashboard.repository.js';
 
+const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
 describe('DashboardRepository', () => {
-  it('aggregates salary, categories, category/type sums and previous month total', async () => {
+  it('aggregates salary, categories, category/type sums and previous month total for the user', async () => {
     const categoryQb = {
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
       getRawMany: vi.fn().mockResolvedValue([{ categoryId: 'c1', totalCents: '4990' }]),
     };
@@ -19,12 +22,14 @@ describe('DashboardRepository', () => {
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
       getRawMany: vi.fn().mockResolvedValue([{ type: 'VARIABLE', totalCents: '4990' }]),
     };
     const prevQb = {
       select: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
       getRawOne: vi.fn().mockResolvedValue({ totalCents: '10000' }),
     };
 
@@ -34,19 +39,19 @@ describe('DashboardRepository', () => {
       .mockReturnValueOnce(typeQb)
       .mockReturnValueOnce(prevQb);
 
+    const findOneBy = vi.fn().mockResolvedValue({
+      id: 's1',
+      month: '2027-01-01',
+      grossCents: 500_000,
+      netCents: 400_000,
+    });
+
     const moduleRef = await Test.createTestingModule({
       providers: [
         DashboardRepository,
         {
           provide: getRepositoryToken(Salary),
-          useValue: {
-            findOneBy: vi.fn().mockResolvedValue({
-              id: 's1',
-              month: '2027-01-01',
-              grossCents: 500_000,
-              netCents: 400_000,
-            }),
-          },
+          useValue: { findOneBy },
         },
         {
           provide: getRepositoryToken(Category),
@@ -56,7 +61,6 @@ describe('DashboardRepository', () => {
                 id: 'c1',
                 name: 'Mercado',
                 color: '#22C55E',
-                monthlyLimitCents: 50_000,
               },
             ]),
           },
@@ -69,8 +73,9 @@ describe('DashboardRepository', () => {
     }).compile();
 
     const repo = moduleRef.get(DashboardRepository);
-    const snapshot = await repo.getMonthlySnapshot('2027-01');
+    const snapshot = await repo.getMonthlySnapshot(userId, '2027-01');
 
+    expect(findOneBy).toHaveBeenCalledWith({ userId, month: '2027-01-01' });
     expect(snapshot).toEqual({
       month: '2027-01',
       previousMonth: '2026-12',
@@ -80,7 +85,7 @@ describe('DashboardRepository', () => {
           id: 'c1',
           name: 'Mercado',
           color: '#22C55E',
-          monthlyLimitCents: 50_000,
+          monthlyLimitCents: null,
         },
       ],
       spentByCategory: [{ categoryId: 'c1', totalCents: 4990 }],
@@ -94,6 +99,7 @@ describe('DashboardRepository', () => {
       select: vi.fn().mockReturnThis(),
       addSelect: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
       groupBy: vi.fn().mockReturnThis(),
       getRawMany: vi.fn().mockResolvedValue([]),
       getRawOne: vi.fn().mockResolvedValue(undefined),
@@ -118,7 +124,7 @@ describe('DashboardRepository', () => {
     }).compile();
 
     const repo = moduleRef.get(DashboardRepository);
-    const snapshot = await repo.getMonthlySnapshot('2027-01');
+    const snapshot = await repo.getMonthlySnapshot(userId, '2027-01');
 
     expect(snapshot.salary).toBeNull();
     expect(snapshot.previousTotalSpentCents).toBe(0);

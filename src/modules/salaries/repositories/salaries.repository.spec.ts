@@ -4,12 +4,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { Salary } from '../entities/salary.entity.js';
 import { SalariesRepository } from './salaries.repository.js';
 
+const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
 describe('SalariesRepository', () => {
-  it('finds by firstDay and upserts by month conflict path', async () => {
+  it('finds by user and firstDay and upserts by userId+month conflict path', async () => {
     const findOneBy = vi.fn().mockResolvedValue(null);
     const upsert = vi.fn().mockResolvedValue(undefined);
     const findOneByOrFail = vi.fn().mockResolvedValue({
       id: 's1',
+      userId,
       month: '2027-01-01',
       grossCents: 1_000_000,
       netCents: 800_000,
@@ -27,16 +30,16 @@ describe('SalariesRepository', () => {
 
     const repo = moduleRef.get(SalariesRepository);
 
-    expect(await repo.findByFirstDay('2027-01-01')).toBeNull();
-    expect(findOneBy).toHaveBeenCalledWith({ month: '2027-01-01' });
+    expect(await repo.findByFirstDay(userId, '2027-01-01')).toBeNull();
+    expect(findOneBy).toHaveBeenCalledWith({ userId, month: '2027-01-01' });
 
-    const saved = await repo.upsertByFirstDay('2027-01-01', {
+    const saved = await repo.upsertByFirstDay(userId, '2027-01-01', {
       grossCents: 1_000_000,
       netCents: 800_000,
     });
     expect(upsert).toHaveBeenCalledWith(
-      { month: '2027-01-01', grossCents: 1_000_000, netCents: 800_000 },
-      { conflictPaths: ['month'] },
+      { userId, month: '2027-01-01', grossCents: 1_000_000, netCents: 800_000 },
+      { conflictPaths: ['userId', 'month'] },
     );
     expect(saved.id).toBe('s1');
   });

@@ -6,6 +6,9 @@ import { ExpenseResponseDto } from './dto/expense-response.dto.js';
 import { ExpensesService } from './expenses.service.js';
 import { ExpensesRepository } from './repositories/expenses.repository.js';
 
+const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const paymentMethodId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
 function pgError(code: string) {
   const driverError = Object.assign(new Error('pg error'), { code });
   return new QueryFailedError('INSERT', [], driverError);
@@ -40,25 +43,31 @@ describe('ExpensesService', () => {
         amountCents: 15_000,
         date: '2027-01-12',
         categoryId: 'c1',
-        paymentMethod: 'PIX',
+        paymentMethodId,
         type: 'VARIABLE',
         category: { id: 'c1', name: 'Alimentacao', color: '#EF4444' },
+        paymentMethod: { id: paymentMethodId, code: 'PIX', name: 'Pix' },
       },
     ]);
 
     const service = await createService({ findFiltered });
-    const result = await service.findAll({ month: '2027-01', categoryId: 'c1', limit: 20 });
+    const result = await service.findAll(userId, {
+      month: '2027-01',
+      categoryId: 'c1',
+      limit: 20,
+    });
 
-    expect(findFiltered).toHaveBeenCalledWith({
+    expect(findFiltered).toHaveBeenCalledWith(userId, {
       month: '2027-01',
       categoryId: 'c1',
       limit: 20,
     });
     expect(result[0]).toBeInstanceOf(ExpenseResponseDto);
     expect(result[0].category?.name).toBe('Alimentacao');
+    expect(result[0].paymentMethod?.code).toBe('PIX');
   });
 
-  it('creates an expense and maps unknown categoryId (23503) to 404 NotFound', async () => {
+  it('creates an expense and maps unknown category/payment method (23503) to 404 NotFound', async () => {
     const okService = await createService({
       createAndSave: vi.fn().mockResolvedValue({
         id: 'e1',
@@ -66,18 +75,19 @@ describe('ExpensesService', () => {
         amountCents: 200_000,
         date: '2027-01-05',
         categoryId: 'c1',
-        paymentMethod: 'PIX',
+        paymentMethodId,
         type: 'FIXED',
         category: { id: 'c1', name: 'Moradia', color: '#3B82F6' },
+        paymentMethod: { id: paymentMethodId, code: 'PIX', name: 'Pix' },
       }),
     });
 
-    const created = await okService.create({
+    const created = await okService.create(userId, {
       description: 'Aluguel',
       amountCents: 200_000,
       date: '2027-01-05',
       categoryId: 'c1',
-      paymentMethod: 'PIX',
+      paymentMethodId,
       type: 'FIXED',
     });
     expect(created).toBeInstanceOf(ExpenseResponseDto);
@@ -87,12 +97,12 @@ describe('ExpensesService', () => {
       createAndSave: vi.fn().mockRejectedValue(pgError('23503')),
     });
     await expect(
-      failService.create({
+      failService.create(userId, {
         description: 'Mercado',
         amountCents: 4990,
         date: '2027-01-10',
         categoryId: '11111111-1111-4111-8111-111111111111',
-        paymentMethod: 'PIX',
+        paymentMethodId,
         type: 'VARIABLE',
       }),
     ).rejects.toThrow(NotFoundException);
@@ -101,12 +111,12 @@ describe('ExpensesService', () => {
       createAndSave: vi.fn().mockRejectedValue(new Error('db down')),
     });
     await expect(
-      genericErrorService.create({
+      genericErrorService.create(userId, {
         description: 'Mercado',
         amountCents: 4990,
         date: '2027-01-10',
         categoryId: '11111111-1111-4111-8111-111111111111',
-        paymentMethod: 'PIX',
+        paymentMethodId,
         type: 'VARIABLE',
       }),
     ).rejects.toThrow('db down');
@@ -120,26 +130,28 @@ describe('ExpensesService', () => {
         amountCents: 5000,
         date: '2027-01-10',
         categoryId: 'c1',
-        paymentMethod: 'PIX',
+        paymentMethodId,
         type: 'VARIABLE',
       }),
     });
-    const updated = await okService.update('e1', { amountCents: 5000 });
+    const updated = await okService.update(userId, 'e1', { amountCents: 5000 });
     expect(updated).toBeInstanceOf(ExpenseResponseDto);
     expect(updated.category).toBeUndefined();
 
     const notFoundService = await createService({
       updateById: vi.fn().mockResolvedValue(null),
     });
-    await expect(notFoundService.update('e1', { amountCents: 5000 })).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(
+      notFoundService.update(userId, 'e1', { amountCents: 5000 }),
+    ).rejects.toThrow(NotFoundException);
 
     const fkService = await createService({
       updateById: vi.fn().mockRejectedValue(pgError('23503')),
     });
     await expect(
-      fkService.update('e1', { categoryId: '11111111-1111-4111-8111-111111111111' }),
+      fkService.update(userId, 'e1', {
+        categoryId: '11111111-1111-4111-8111-111111111111',
+      }),
     ).rejects.toThrow(NotFoundException);
   });
 
@@ -147,11 +159,11 @@ describe('ExpensesService', () => {
     const okService = await createService({
       deleteById: vi.fn().mockResolvedValue(true),
     });
-    await expect(okService.remove('e1')).resolves.toBeUndefined();
+    await expect(okService.remove(userId, 'e1')).resolves.toBeUndefined();
 
     const notFoundService = await createService({
       deleteById: vi.fn().mockResolvedValue(false),
     });
-    await expect(notFoundService.remove('e1')).rejects.toThrow(NotFoundException);
+    await expect(notFoundService.remove(userId, 'e1')).rejects.toThrow(NotFoundException);
   });
 });

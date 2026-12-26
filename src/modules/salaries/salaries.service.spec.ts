@@ -6,6 +6,8 @@ import { upsertSalaryDtoSchema } from './dto/upsert-salary.dto.js';
 import { SalariesRepository } from './repositories/salaries.repository.js';
 import { SalariesService } from './salaries.service.js';
 
+const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
 describe('SalariesService', () => {
   it('rejects netCents greater than grossCents and unknown fields in strict schema', () => {
     expect(
@@ -42,11 +44,12 @@ describe('SalariesService', () => {
     }).compile();
 
     const service = moduleRef.get(SalariesService);
-    const found = await service.findByMonth('2027-01');
+    const found = await service.findByMonth(userId, '2027-01');
+    expect(findByFirstDay).toHaveBeenCalledWith(userId, '2027-01-01');
     expect(found).toBeInstanceOf(SalaryResponseDto);
     expect(found.discountsCents).toBe(200_000);
 
-    await expect(service.findByMonth('2027-02')).rejects.toThrow(NotFoundException);
+    await expect(service.findByMonth(userId, '2027-02')).rejects.toThrow(NotFoundException);
   });
 
   it('upserts salary normalized to day 1 and returns SalaryResponseDto', async () => {
@@ -68,12 +71,12 @@ describe('SalariesService', () => {
     }).compile();
 
     const service = moduleRef.get(SalariesService);
-    const result = await service.upsert('2027-01', {
+    const result = await service.upsert(userId, '2027-01', {
       grossCents: 1_000_000,
       netCents: 780_000,
     });
 
-    expect(upsertByFirstDay).toHaveBeenCalledWith('2027-01-01', {
+    expect(upsertByFirstDay).toHaveBeenCalledWith(userId, '2027-01-01', {
       grossCents: 1_000_000,
       netCents: 780_000,
     });

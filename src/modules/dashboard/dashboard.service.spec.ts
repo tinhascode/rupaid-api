@@ -193,9 +193,15 @@ describe('DashboardService', () => {
     }).compile();
 
     const service = moduleRef.get(DashboardService);
-    const dashboard = await service.getMonthlyDashboard('2027-01');
+    const dashboard = await service.getMonthlyDashboard(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      '2027-01',
+    );
 
-    expect(getMonthlySnapshot).toHaveBeenCalledWith('2027-01');
+    expect(getMonthlySnapshot).toHaveBeenCalledWith(
+      'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      '2027-01',
+    );
     expect(dashboard).toBeInstanceOf(DashboardResponseDto);
     expect(dashboard.summary.totalSpentCents).toBe(4990);
     expect(dashboard.summary.balanceCents).toBe(395_010);
