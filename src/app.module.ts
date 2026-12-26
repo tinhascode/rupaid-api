@@ -8,6 +8,7 @@ import { CategoriesModule } from './modules/categories/categories.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { ExpensesModule } from './modules/expenses/expenses.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { PaymentMethodsModule } from './modules/payment-methods/payment-methods.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
 import { SalariesModule } from './modules/salaries/salaries.module.js';
 
@@ -50,6 +51,7 @@ import { SalariesModule } from './modules/salaries/salaries.module.js';
     HealthModule,
     AuthModule,
     CategoriesModule,
+    PaymentMethodsModule,
     SalariesModule,
     ExpensesModule,
     DashboardModule,

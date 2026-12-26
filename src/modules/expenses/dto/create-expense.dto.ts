@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isoDateSchema } from '../../../common/utils/month.js';
-import { EXPENSE_TYPES, PAYMENT_METHODS } from '../entities/expense.entity.js';
+import { EXPENSE_TYPES } from '../entities/expense.entity.js';
 
 export const expenseIdParamSchema = z.uuid('Invalid expense id');
 
@@ -9,7 +9,7 @@ export const createExpenseDtoSchema = z.strictObject({
   amountCents: z.number().int().positive(),
   date: isoDateSchema,
   categoryId: z.uuid('Invalid category id'),
-  paymentMethod: z.enum(PAYMENT_METHODS),
+  paymentMethodId: z.uuid('Invalid payment method id'),
   type: z.enum(EXPENSE_TYPES),
 });
 

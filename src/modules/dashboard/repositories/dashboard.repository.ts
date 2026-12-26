@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
@@ -27,13 +27,17 @@ interface TotalSumRow {
 
 @Injectable()
 export class DashboardRepository {
+  private readonly logger = new Logger(DashboardRepository.name);
+
   constructor(
     @InjectRepository(Salary) private readonly salaries: Repository<Salary>,
     @InjectRepository(Category) private readonly categories: Repository<Category>,
     @InjectRepository(Expense) private readonly expenses: Repository<Expense>,
   ) {}
 
-  async getMonthlySnapshot(month: string): Promise<DashboardSnapshot> {
+  async getMonthlySnapshot(userId: string, month: string): Promise<DashboardSnapshot> {
+    this.logger.debug('Querying dashboard snapshot', { userId, month });
+
     const startDate = monthToFirstDay(month);
     const endDate = nextMonthFirstDay(month);
     const prevMonth = previousMonth(month);
@@ -41,13 +45,14 @@ export class DashboardRepository {
 
     const [salary, categories, categoryRows, typeRows, prevTotalRow] =
       await Promise.all([
-        this.salaries.findOneBy({ month: startDate }),
+        this.salaries.findOneBy({ userId, month: startDate }),
         this.categories.find({ order: { name: 'ASC' } }),
         this.expenses
           .createQueryBuilder('expense')
           .select('expense.category_id', 'categoryId')
           .addSelect('COALESCE(SUM(expense.amount_cents), 0)', 'totalCents')
-          .where('expense.date >= :startDate AND expense.date < :endDate', {
+          .where('expense.user_id = :userId', { userId })
+          .andWhere('expense.date >= :startDate AND expense.date < :endDate', {
             startDate,
             endDate,
           })
@@ -57,7 +62,8 @@ export class DashboardRepository {
           .createQueryBuilder('expense')
           .select('expense.type', 'type')
           .addSelect('COALESCE(SUM(expense.amount_cents), 0)', 'totalCents')
-          .where('expense.date >= :startDate AND expense.date < :endDate', {
+          .where('expense.user_id = :userId', { userId })
+          .andWhere('expense.date >= :startDate AND expense.date < :endDate', {
             startDate,
             endDate,
           })
@@ -66,7 +72,8 @@ export class DashboardRepository {
         this.expenses
           .createQueryBuilder('expense')
           .select('COALESCE(SUM(expense.amount_cents), 0)', 'totalCents')
-          .where('expense.date >= :prevStartDate AND expense.date < :startDate', {
+          .where('expense.user_id = :userId', { userId })
+          .andWhere('expense.date >= :prevStartDate AND expense.date < :startDate', {
             prevStartDate,
             startDate,
           })
@@ -83,7 +90,7 @@ export class DashboardRepository {
         id: category.id,
         name: category.name,
         color: category.color,
-        monthlyLimitCents: category.monthlyLimitCents,
+        monthlyLimitCents: null,
       })),
       spentByCategory: categoryRows.map((row) => ({
         categoryId: row.categoryId,

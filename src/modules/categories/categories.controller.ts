@@ -1,71 +1,21 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  Patch,
-  Post,
-} from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiCreatedResponse,
-  ApiNoContentResponse,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { Controller, Get, Logger } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CategoriesService } from './categories.service.js';
 import { CategoryResponseDto } from './dto/category-response.dto.js';
-import {
-  categoryIdParamSchema,
-  type CreateCategoryDto,
-  createCategoryDtoSchema,
-} from './dto/create-category.dto.js';
-import {
-  type UpdateCategoryDto,
-  updateCategoryDtoSchema,
-} from './dto/update-category.dto.js';
 
 @ApiTags('categories')
 @ApiBearerAuth()
 @Controller('categories')
 export class CategoriesController {
+  private readonly logger = new Logger(CategoriesController.name);
+
   constructor(private readonly categoriesService: CategoriesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lista todas as categorias' })
+  @ApiOperation({ summary: 'Lista o catalogo fixo de categorias' })
   @ApiOkResponse({ type: CategoryResponseDto, isArray: true })
   findAll(): Promise<CategoryResponseDto[]> {
+    this.logger.debug('Handling GET /categories');
     return this.categoriesService.findAll();
-  }
-
-  @Post()
-  @ApiOperation({ summary: 'Cria uma categoria' })
-  @ApiCreatedResponse({ type: CategoryResponseDto })
-  create(
-    @Body({ schema: createCategoryDtoSchema }) body: CreateCategoryDto,
-  ): Promise<CategoryResponseDto> {
-    return this.categoriesService.create(body);
-  }
-
-  @Patch(':id')
-  @ApiOperation({ summary: 'Atualiza uma categoria' })
-  @ApiOkResponse({ type: CategoryResponseDto })
-  update(
-    @Param('id', { schema: categoryIdParamSchema }) id: string,
-    @Body({ schema: updateCategoryDtoSchema }) body: UpdateCategoryDto,
-  ): Promise<CategoryResponseDto> {
-    return this.categoriesService.update(id, body);
-  }
-
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Remove uma categoria sem gastos vinculados' })
-  @ApiNoContentResponse()
-  remove(@Param('id', { schema: categoryIdParamSchema }) id: string): Promise<void> {
-    return this.categoriesService.remove(id);
   }
 }

@@ -19,9 +19,6 @@ export class Category {
   @Column({ type: 'varchar', length: 7 })
   color: string;
 
-  @Column({ name: 'monthly_limit_cents', type: 'integer', nullable: true })
-  monthlyLimitCents: number | null;
-
   @OneToMany('Expense', 'category')
   expenses: Expense[];
 

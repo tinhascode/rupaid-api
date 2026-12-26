@@ -1,5 +1,6 @@
 import {
   ExpenseCategorySummaryDto,
+  ExpensePaymentMethodSummaryDto,
   ExpenseResponseDto,
 } from '../dto/expense-response.dto.js';
 import type { Expense } from '../entities/expense.entity.js';
@@ -12,7 +13,7 @@ export class ExpenseMapper {
     dto.amountCents = entity.amountCents;
     dto.date = entity.date;
     dto.categoryId = entity.categoryId;
-    dto.paymentMethod = entity.paymentMethod;
+    dto.paymentMethodId = entity.paymentMethodId;
     dto.type = entity.type;
 
     if (entity.category) {
@@ -21,6 +22,14 @@ export class ExpenseMapper {
       categoryDto.name = entity.category.name;
       categoryDto.color = entity.category.color;
       dto.category = categoryDto;
+    }
+
+    if (entity.paymentMethod) {
+      const paymentMethodDto = new ExpensePaymentMethodSummaryDto();
+      paymentMethodDto.id = entity.paymentMethod.id;
+      paymentMethodDto.code = entity.paymentMethod.code;
+      paymentMethodDto.name = entity.paymentMethod.name;
+      dto.paymentMethod = paymentMethodDto;
     }
 
     return dto;

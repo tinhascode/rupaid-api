@@ -7,7 +7,6 @@ export class CategoryMapper {
     dto.id = entity.id;
     dto.name = entity.name;
     dto.color = entity.color;
-    dto.monthlyLimitCents = entity.monthlyLimitCents;
     return dto;
   }
 

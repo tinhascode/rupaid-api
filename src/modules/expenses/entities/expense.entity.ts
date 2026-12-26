@@ -8,19 +8,26 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { User } from '../../auth/entities/user.entity.js';
 import { Category } from '../../categories/entities/category.entity.js';
-
-export const PAYMENT_METHODS = ['PIX', 'DEBIT', 'CREDIT', 'CASH', 'OTHER'] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+import { PaymentMethod } from '../../payment-methods/entities/payment-method.entity.js';
 
 export const EXPENSE_TYPES = ['FIXED', 'VARIABLE'] as const;
 export type ExpenseType = (typeof EXPENSE_TYPES)[number];
 
 @Entity('expenses')
 @Index('idx_expenses_date_category', ['date', 'categoryId'])
+@Index('idx_expenses_user_date', ['userId', 'date'])
 export class Expense {
   @PrimaryGeneratedColumn('uuid')
   id: string;
+
+  @Column({ name: 'user_id', type: 'uuid' })
+  userId: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 
   @Column({ type: 'varchar', length: 255 })
   description: string;
@@ -38,7 +45,13 @@ export class Expense {
   @JoinColumn({ name: 'category_id' })
   category: Category;
 
-  @Column({ name: 'payment_method', type: 'varchar', length: 32 })
+  @Column({ name: 'payment_method_id', type: 'uuid' })
+  paymentMethodId: string;
+
+  @ManyToOne(() => PaymentMethod, (paymentMethod) => paymentMethod.expenses, {
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn({ name: 'payment_method_id' })
   paymentMethod: PaymentMethod;
 
   @Column({ type: 'varchar', length: 16 })

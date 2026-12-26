@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { UpsertSalaryDto } from '../dto/upsert-salary.dto.js';
@@ -6,22 +6,31 @@ import { Salary } from '../entities/salary.entity.js';
 
 @Injectable()
 export class SalariesRepository {
+  private readonly logger = new Logger(SalariesRepository.name);
+
   constructor(@InjectRepository(Salary) private readonly salaries: Repository<Salary>) {}
 
-  findByFirstDay(firstDay: string): Promise<Salary | null> {
-    return this.salaries.findOneBy({ month: firstDay });
+  findByFirstDay(userId: string, firstDay: string): Promise<Salary | null> {
+    this.logger.debug('Querying salary by month', { userId, firstDay });
+    return this.salaries.findOneBy({ userId, month: firstDay });
   }
 
-  async upsertByFirstDay(firstDay: string, dto: UpsertSalaryDto): Promise<Salary> {
+  async upsertByFirstDay(
+    userId: string,
+    firstDay: string,
+    dto: UpsertSalaryDto,
+  ): Promise<Salary> {
+    this.logger.debug('Upserting salary', { userId, firstDay });
     await this.salaries.upsert(
       {
+        userId,
         month: firstDay,
         grossCents: dto.grossCents,
         netCents: dto.netCents,
       },
-      { conflictPaths: ['month'] },
+      { conflictPaths: ['userId', 'month'] },
     );
 
-    return this.salaries.findOneByOrFail({ month: firstDay });
+    return this.salaries.findOneByOrFail({ userId, month: firstDay });
   }
 }
