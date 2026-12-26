@@ -4,6 +4,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import express from 'express';
 import helmet from 'helmet';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter.js';
+import { HttpLoggingInterceptor } from './common/interceptors/http-logging.interceptor.js';
 import type { Env } from './config/env.schema.js';
 
 export function configureApp(app: INestApplication): void {
@@ -15,6 +16,7 @@ export function configureApp(app: INestApplication): void {
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
   app.useGlobalPipes(new StandardSchemaValidationPipe());
+  app.useGlobalInterceptors(new HttpLoggingInterceptor());
   app.useGlobalFilters(new GlobalExceptionFilter());
 
   const originsRaw = config.get('CORS_ORIGINS', { infer: true });
@@ -34,7 +36,7 @@ export function configureApp(app: INestApplication): void {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Rupaid API')
       .setDescription(
-        'API pessoal de controle financeiro (salario, gastos por categoria e dashboard)',
+        'API de controle financeiro (salario e gastos por usuario, catalogos de categorias e metodos de pagamento, dashboard)',
       )
       .setVersion('1.0.0')
       .addBearerAuth()

@@ -1,5 +1,5 @@
 import { Public } from '@nestjs/authentication';
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Logger, Post } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
@@ -10,6 +10,8 @@ import { type LoginDto, loginDtoSchema } from './dto/login.dto.js';
 @Public()
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
@@ -18,6 +20,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Autentica o usuario e retorna o access token JWT' })
   @ApiOkResponse({ type: AuthTokenResponseDto })
   login(@Body({ schema: loginDtoSchema }) body: LoginDto): Promise<AuthTokenResponseDto> {
+    this.logger.debug('Handling POST /auth/login', { email: body.email });
     return this.authService.login(body);
   }
 }
