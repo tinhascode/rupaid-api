@@ -12,12 +12,23 @@ export interface CoinGeckoMarket {
   market_cap: number | null;
   market_cap_rank: number | null;
   total_volume: number | null;
+  high_24h?: number | null;
+  low_24h?: number | null;
+  price_change_24h?: number | null;
   price_change_percentage_24h: number | null;
+  ath?: number | null;
+  atl?: number | null;
   last_updated: string | null;
 }
 
 interface CoinGeckoSearchResponse {
   coins: Array<{ id: string }>;
+}
+
+export interface CoinGeckoMarketChart {
+  prices: Array<[number, number]>;
+  market_caps: Array<[number, number]>;
+  total_volumes: Array<[number, number]>;
 }
 
 @Injectable()
@@ -51,6 +62,21 @@ export class CoinGeckoClient {
   async getMarket(id: string): Promise<CoinGeckoMarket | null> {
     const markets = await this.marketsByIds([id]);
     return markets[0] ?? null;
+  }
+
+  async getMarketChart(
+    id: string,
+    days: number,
+    interval?: 'daily',
+  ): Promise<CoinGeckoMarketChart> {
+    const params = new URLSearchParams({
+      vs_currency: 'brl',
+      days: String(days),
+    });
+    if (interval) params.set('interval', interval);
+    return this.get<CoinGeckoMarketChart>(
+      `/coins/${encodeURIComponent(id)}/market_chart?${params}`,
+    );
   }
 
   private marketsByIds(ids: string[]): Promise<CoinGeckoMarket[]> {

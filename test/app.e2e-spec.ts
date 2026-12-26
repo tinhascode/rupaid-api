@@ -415,6 +415,58 @@ describe('Rupaid API (E2E)', () => {
             asOf: '2026-12-26T12:00:00.000Z',
           },
         ]),
+      getCryptoHistory: (id: string) => {
+        if (id !== 'bitcoin') {
+          return Promise.reject(
+            new NotFoundException('Crypto asset not found'),
+          );
+        }
+        return Promise.resolve({
+          kind: 'crypto',
+          symbol: 'BTC',
+          currency: 'BRL',
+          source: 'coingecko',
+          range: '3mo',
+          interval: '1d',
+          points: [
+            {
+              at: '2026-12-25T00:00:00.000Z',
+              date: '2026-12-25',
+              openBrl: null,
+              highBrl: null,
+              lowBrl: null,
+              closeBrl: 490_000,
+              adjustedCloseBrl: 490_000,
+              volume: 1,
+            },
+          ],
+        });
+      },
+      getAssetHistory: (ticker: string) => {
+        if (ticker !== 'MXRF11') {
+          return Promise.reject(new NotFoundException('Asset not found'));
+        }
+        return Promise.resolve({
+          kind: 'fii',
+          symbol: 'MXRF11',
+          currency: 'BRL',
+          source: 'brapi',
+          range: '3mo',
+          interval: '1d',
+          points: [
+            {
+              at: '2026-12-25T13:00:00.000Z',
+              date: '2026-12-25',
+              openBrl: 10.4,
+              highBrl: 10.6,
+              lowBrl: 10.3,
+              closeBrl: 10.5,
+              adjustedCloseBrl: 10.5,
+              volume: 1000,
+            },
+          ],
+        });
+      },
       getAsset: (ticker: string) => {
         if (ticker !== 'MXRF11') {
           return Promise.reject(new NotFoundException('Asset not found'));
@@ -930,6 +982,27 @@ describe('Rupaid API (E2E)', () => {
         .expect((res) => {
           expect(res.body.fiiFundamentals.source).toBe('cvm');
         });
+
+      await request(app.getHttpServer())
+        .get('/investments/assets/MXRF11/history?range=3mo')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.points[0].closeBrl).toBe(10.5);
+        });
+
+      await request(app.getHttpServer())
+        .get('/investments/crypto/bitcoin/history?range=3mo')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.points[0].closeBrl).toBe(490_000);
+        });
+
+      await request(app.getHttpServer())
+        .get('/investments/assets/MXRF11/history?range=2y')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
 
       await request(app.getHttpServer())
         .get('/investments/assets?type=crypto')

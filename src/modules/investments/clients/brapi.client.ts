@@ -22,19 +22,78 @@ export interface BrapiListResponse {
   stocks: BrapiListItem[];
 }
 
+export interface BrapiHistoryPoint {
+  date: number;
+  open?: number | null;
+  high?: number | null;
+  low?: number | null;
+  close?: number | null;
+  volume?: number | null;
+  adjustedClose?: number | null;
+}
+
 export interface BrapiQuote {
   symbol: string;
   shortName?: string | null;
   longName?: string | null;
   currency?: string | null;
   regularMarketPrice?: number | null;
+  regularMarketChange?: number | null;
   regularMarketChangePercent?: number | null;
   regularMarketVolume?: number | null;
+  regularMarketDayHigh?: number | null;
+  regularMarketDayLow?: number | null;
+  regularMarketOpen?: number | null;
+  regularMarketPreviousClose?: number | null;
+  fiftyTwoWeekHigh?: number | null;
+  fiftyTwoWeekLow?: number | null;
+  priceEarnings?: number | null;
+  earningsPerShare?: number | null;
   marketCap?: number | null;
   logourl?: string | null;
   regularMarketTime?: string | null;
   type?: string | null;
   subType?: string | null;
+  historicalDataPrice?: BrapiHistoryPoint[];
+  summaryProfile?: BrapiSummaryProfile | null;
+  defaultKeyStatistics?: BrapiKeyStatistics | null;
+  dividendsData?: BrapiDividendsData | null;
+}
+
+export interface BrapiSummaryProfile {
+  sector?: string | null;
+  industry?: string | null;
+  website?: string | null;
+  longBusinessSummary?: string | null;
+  fullTimeEmployees?: number | null;
+}
+
+export interface BrapiKeyStatistics {
+  priceToBook?: number | null;
+  trailingPE?: number | null;
+  dividendYield?: number | null;
+  bookValue?: number | null;
+  profitMargins?: number | null;
+  sharesOutstanding?: number | null;
+}
+
+export interface BrapiCashDividend {
+  label?: string | null;
+  rate?: number | null;
+  paymentDate?: string | null;
+  lastDatePrior?: string | null;
+  approvedOn?: string | null;
+}
+
+export interface BrapiDividendsData {
+  cashDividends?: BrapiCashDividend[];
+}
+
+export interface BrapiQuoteOptions {
+  range?: string;
+  interval?: string;
+  dividends?: boolean;
+  modules?: string;
 }
 
 interface BrapiQuoteResponse {
@@ -73,10 +132,20 @@ export class BrapiClient {
     return this.get<BrapiListResponse>(`/quote/list?${params}`);
   }
 
-  async getQuote(ticker: string): Promise<BrapiQuote | null> {
+  async getQuote(
+    ticker: string,
+    options: BrapiQuoteOptions = {},
+  ): Promise<BrapiQuote | null> {
+    const params = new URLSearchParams();
+    if (options.range) params.set('range', options.range);
+    if (options.interval) params.set('interval', options.interval);
+    if (options.dividends) params.set('dividends', 'true');
+    if (options.modules) params.set('modules', options.modules);
+    const query = params.size > 0 ? `?${params}` : '';
+
     try {
       const payload = await this.get<BrapiQuoteResponse>(
-        `/quote/${encodeURIComponent(ticker)}`,
+        `/quote/${encodeURIComponent(ticker)}${query}`,
       );
       return payload.results?.[0] ?? null;
     } catch (error) {

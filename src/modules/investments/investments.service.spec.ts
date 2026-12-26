@@ -52,6 +52,14 @@ describe('InvestmentsService', () => {
             ]),
             searchMarkets: vi.fn(),
             getMarket: vi.fn().mockResolvedValue(null),
+            getMarketChart: vi.fn().mockResolvedValue({
+              prices: [
+                [1_735_171_200_000, 490_000],
+                [1_735_257_600_000, 500_000],
+              ],
+              market_caps: [],
+              total_volumes: [],
+            }),
             ...overrides,
           },
         },
@@ -64,6 +72,17 @@ describe('InvestmentsService', () => {
               longName: 'Maxi Renda Fundo de Investimento Imobiliario Cotas',
               regularMarketPrice: 10.5,
               regularMarketChangePercent: 0.4,
+              historicalDataPrice: [
+                {
+                  date: 1_735_171_200,
+                  open: 10.4,
+                  high: 10.6,
+                  low: 10.3,
+                  close: 10.5,
+                  volume: 1000,
+                  adjustedClose: 10.5,
+                },
+              ],
             }),
           },
         },
@@ -99,6 +118,12 @@ describe('InvestmentsService', () => {
       equityBrl: 1_500_000,
       source: 'cvm',
     });
+    expect(fii.history?.points[0]).toMatchObject({
+      closeBrl: 10.5,
+    });
+
+    const history = await service.getAssetHistory('MXRF11', { range: '3mo' });
+    expect(history.points).toHaveLength(1);
   });
 
   it('throws 404 when a crypto id is unknown', async () => {

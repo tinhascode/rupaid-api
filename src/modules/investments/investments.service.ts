@@ -12,17 +12,23 @@ import { CvmClient } from './clients/cvm.client.js';
 import type { CvmFiiSnapshot } from './cvm/cvm-parser.js';
 import { findFiiSnapshot } from './cvm/cvm-parser.js';
 import type {
+  HistoryQueryDto,
   ListAssetsQueryDto,
   ListInvestmentsQueryDto,
 } from './dto/investment-query.dto.js';
 import type {
   InvestmentAssetDetailDto,
   InvestmentAssetDto,
+  InvestmentHistoryDto,
   InvestmentsMacroDto,
   InvestmentsOverviewDto,
 } from './dto/investment-response.dto.js';
 import { InvestmentsOverviewDto as OverviewDto } from './dto/investment-response.dto.js';
-import { CACHE_KEYS, CACHE_TTL_MS } from './investments.constants.js';
+import {
+  CACHE_KEYS,
+  CACHE_TTL_MS,
+  DEFAULT_HISTORY_RANGE,
+} from './investments.constants.js';
 import { InvestmentMapper } from './mappers/investment.mapper.js';
 
 @Injectable()
@@ -97,7 +103,12 @@ export class InvestmentsService {
         CACHE_TTL_MS.quote,
         async () => {
           const market = await this.coinGecko.getMarket(id);
-          return market ? InvestmentMapper.fromCrypto(market) : null;
+          if (!market) return null;
+          const dto = InvestmentMapper.fromCryptoDetail(market);
+          dto.history = await this.loadCryptoHistory(id, market.symbol, {
+            range: DEFAULT_HISTORY_RANGE,
+          });
+          return dto;
         },
       ),
     );
@@ -132,7 +143,12 @@ export class InvestmentsService {
         CACHE_KEYS.assetDetail(ticker),
         CACHE_TTL_MS.quote,
         async () => {
-          const quote = await this.brapi.getQuote(ticker);
+          const quote = await this.brapi.getQuote(ticker, {
+            range: DEFAULT_HISTORY_RANGE,
+            interval: '1d',
+            dividends: true,
+            modules: 'summaryProfile,defaultKeyStatistics',
+          });
           if (!quote) return null;
 
           const cvmMatch = await this.findCachedFii(
@@ -141,6 +157,11 @@ export class InvestmentsService {
           );
           const kind = InvestmentMapper.kindFromQuote(quote, Boolean(cvmMatch));
           const dto = InvestmentMapper.fromBrapiQuote(quote, kind);
+          dto.history = InvestmentMapper.historyFromBrapi(
+            quote,
+            kind,
+            DEFAULT_HISTORY_RANGE,
+          );
           if (kind === 'fii') {
             dto.fiiFundamentals = cvmMatch
               ? InvestmentMapper.fiiFundamentals(cvmMatch)
@@ -153,6 +174,50 @@ export class InvestmentsService {
 
     if (!detail) throw new NotFoundException('Asset not found');
     return detail;
+  }
+
+  async getCryptoHistory(
+    id: string,
+    query: HistoryQueryDto,
+  ): Promise<InvestmentHistoryDto> {
+    const history = await this.wrapProvider('crypto-history', () =>
+      this.cache.getOrRefresh(
+        CACHE_KEYS.cryptoHistory(id, query.range),
+        CACHE_TTL_MS.history,
+        async () => {
+          const market = await this.coinGecko.getMarket(id);
+          if (!market) return null;
+          return this.loadCryptoHistory(id, market.symbol, query);
+        },
+      ),
+    );
+
+    if (!history) throw new NotFoundException('Crypto asset not found');
+    return history;
+  }
+
+  async getAssetHistory(
+    ticker: string,
+    query: HistoryQueryDto,
+  ): Promise<InvestmentHistoryDto> {
+    const history = await this.wrapProvider('asset-history', () =>
+      this.cache.getOrRefresh(
+        CACHE_KEYS.assetHistory(ticker, query.range),
+        CACHE_TTL_MS.history,
+        async () => {
+          const quote = await this.brapi.getQuote(ticker, {
+            range: query.range,
+            interval: '1d',
+          });
+          if (!quote) return null;
+          const kind = InvestmentMapper.kindFromQuote(quote);
+          return InvestmentMapper.historyFromBrapi(quote, kind, query.range);
+        },
+      ),
+    );
+
+    if (!history) throw new NotFoundException('Asset not found');
+    return history;
   }
 
   async refreshHotSnapshots(): Promise<void> {
@@ -179,6 +244,24 @@ export class InvestmentsService {
   async refreshCvm(): Promise<CvmFiiSnapshot[]> {
     return this.cache.getOrRefresh(CACHE_KEYS.cvm, CACHE_TTL_MS.cvm, () =>
       this.cvm.loadLatestFiiSnapshots(),
+    );
+  }
+
+  private async loadCryptoHistory(
+    id: string,
+    symbol: string,
+    query: HistoryQueryDto,
+  ): Promise<InvestmentHistoryDto> {
+    const chart = await this.coinGecko.getMarketChart(
+      id,
+      InvestmentMapper.cryptoHistoryDays(query.range),
+      InvestmentMapper.cryptoHistoryInterval(query.range),
+    );
+    return InvestmentMapper.historyFromCrypto(
+      id,
+      symbol.toUpperCase(),
+      query.range,
+      chart,
     );
   }
 

@@ -147,13 +147,15 @@ curl http://localhost:3000/dashboard/2027-01 \
 | `GET` | `/investments/overview` | Bearer | Visão geral da aba de investimentos (macro, índices e tops) |
 | `GET` | `/investments/macro` | Bearer | Selic, IPCA e dólar PTAX |
 | `GET` | `/investments/crypto` | Bearer | Top criptos ou busca (`?limit=&search=`) |
-| `GET` | `/investments/crypto/:id` | Bearer | Detalhe de uma cripto |
+| `GET` | `/investments/crypto/:id` | Bearer | Detalhe de uma cripto, com máxima/mínima 24h e série padrão de 3 meses |
+| `GET` | `/investments/crypto/:id/history` | Bearer | Série histórica da cripto para gráfico (`?range=1d\|5d\|1mo\|3mo\|6mo\|1y`) |
 | `GET` | `/investments/assets` | Bearer | Top ou busca de ações, FIIs, ETFs e BDRs (`?type=&limit=&search=`) |
-| `GET` | `/investments/assets/:ticker` | Bearer | Detalhe de um ativo da B3; FII inclui fundamentos da CVM quando o cache já carregou |
+| `GET` | `/investments/assets/:ticker` | Bearer | Detalhe completo do ativo da B3: OHLC, 52 semanas, perfil, indicadores, proventos, série de 3 meses e fundamentos de FII quando houver |
+| `GET` | `/investments/assets/:ticker/history` | Bearer | Série histórica OHLCV do ativo para gráfico (`?range=1d\|5d\|1mo\|3mo\|6mo\|1y`) |
 
 **Convenções importantes:**
 - Valores de salário e gastos são inteiros em **centavos** (`R$ 49,90` = `4990`). Preços de mercado da aba de investimentos vêm em reais decimais (`priceBrl`).
-- A aba de investimentos lê cache interno (cotações 5 min, listas 15 min, macro 6 h, CVM 24 h) para não bater nas APIs externas a cada request.
+- A aba de investimentos lê cache interno (cotações 5 min, listas e históricos 15 min, macro 6 h, CVM 24 h) para não bater nas APIs externas a cada request. No gráfico, use `history.points[].closeBrl` (e `date`/`at` no eixo).
 - Categorias e métodos de pagamento são catálogos somente leitura (`PIX`, `CREDIT`, `DEBIT`, `BOLETO`, `VOUCHER`, `CASH`, `TRANSFER`, `OTHER`).
 - `type`: `FIXED` ou `VARIABLE`.
 - `recurrence`: `NONE` (padrão), `MONTHLY` ou `YEARLY`. Mensal cobra o valor cheio todo mês; anual rateia em 12 meses e renova até cancelar com `cancelledAt`.

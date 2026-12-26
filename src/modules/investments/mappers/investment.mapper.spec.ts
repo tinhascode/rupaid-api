@@ -72,4 +72,37 @@ describe('InvestmentMapper', () => {
       'fii',
     );
   });
+
+  it('maps brapi history into chronological chart points', () => {
+    const history = InvestmentMapper.historyFromBrapi(
+      {
+        symbol: 'PETR4',
+        historicalDataPrice: [
+          {
+            date: 1_735_257_600,
+            open: 41.2,
+            high: 41.5,
+            low: 40.9,
+            close: 41.1,
+            volume: 10,
+            adjustedClose: 40.8,
+          },
+          {
+            date: 1_735_171_200,
+            open: 40.5,
+            high: 41.0,
+            low: 40.2,
+            close: 40.7,
+            volume: 8,
+            adjustedClose: 40.4,
+          },
+        ],
+      },
+      'stock',
+      '3mo',
+    );
+
+    expect(history.points.map((point) => point.closeBrl)).toEqual([40.7, 41.1]);
+    expect(history.points[0]?.adjustedCloseBrl).toBe(40.4);
+  });
 });

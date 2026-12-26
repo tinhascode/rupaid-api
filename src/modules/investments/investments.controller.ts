@@ -7,6 +7,8 @@ import {
 } from '@nestjs/swagger';
 import {
   cryptoIdParamSchema,
+  type HistoryQueryDto,
+  historyQuerySchema,
   type ListAssetsQueryDto,
   listAssetsQuerySchema,
   type ListInvestmentsQueryDto,
@@ -16,6 +18,7 @@ import {
 import {
   InvestmentAssetDetailDto,
   InvestmentAssetDto,
+  InvestmentHistoryDto,
   InvestmentsMacroDto,
   InvestmentsOverviewDto,
 } from './dto/investment-response.dto.js';
@@ -59,6 +62,20 @@ export class InvestmentsController {
     return this.investmentsService.listCrypto(query);
   }
 
+  @Get('crypto/:id/history')
+  @ApiOperation({ summary: 'Serie historica de uma cripto para grafico' })
+  @ApiOkResponse({ type: InvestmentHistoryDto })
+  getCryptoHistory(
+    @Param('id', { schema: cryptoIdParamSchema }) id: string,
+    @Query({ schema: historyQuerySchema }) query: HistoryQueryDto,
+  ): Promise<InvestmentHistoryDto> {
+    this.logger.debug('Handling GET /investments/crypto/:id/history', {
+      id,
+      range: query.range,
+    });
+    return this.investmentsService.getCryptoHistory(id, query);
+  }
+
   @Get('crypto/:id')
   @ApiOperation({ summary: 'Detalhe de uma cripto' })
   @ApiOkResponse({ type: InvestmentAssetDetailDto })
@@ -81,6 +98,20 @@ export class InvestmentsController {
       search: query.search ?? null,
     });
     return this.investmentsService.listAssets(query);
+  }
+
+  @Get('assets/:ticker/history')
+  @ApiOperation({ summary: 'Serie historica de um ativo da B3 para grafico' })
+  @ApiOkResponse({ type: InvestmentHistoryDto })
+  getAssetHistory(
+    @Param('ticker', { schema: tickerParamSchema }) ticker: string,
+    @Query({ schema: historyQuerySchema }) query: HistoryQueryDto,
+  ): Promise<InvestmentHistoryDto> {
+    this.logger.debug('Handling GET /investments/assets/:ticker/history', {
+      ticker,
+      range: query.range,
+    });
+    return this.investmentsService.getAssetHistory(ticker, query);
   }
 
   @Get('assets/:ticker')
