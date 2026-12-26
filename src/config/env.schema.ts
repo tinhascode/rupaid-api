@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'])
+    .default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   TZ: z.string().min(1).default('America/Sao_Paulo'),
   LOG_LEVEL: z.enum(['debug', 'log', 'warn', 'error']).default('log'),
@@ -14,6 +16,8 @@ export const envSchema = z.object({
   THROTTLE_TTL_MS: z.coerce.number().int().positive().default(60_000),
   THROTTLE_LIMIT: z.coerce.number().int().positive().default(100),
   CORS_ORIGINS: z.string().default(''),
+  API_KEY_COINGECKO: z.string().min(1),
+  API_KEY_BRAPIDEV: z.string().min(1),
 });
 
 export type Env = z.infer<typeof envSchema>;

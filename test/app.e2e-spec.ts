@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AuthenticationModule, PasswordHasher } from '@nestjs/authentication';
-import type { INestApplication } from '@nestjs/common';
+import { NotFoundException, type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -32,6 +32,8 @@ import { expenseMonthImpact } from '../src/modules/expenses/recurrence.js';
 import { ExpensesRepository } from '../src/modules/expenses/repositories/expenses.repository.js';
 import { DatabaseHealthIndicator } from '../src/modules/health/database.health.js';
 import { HealthModule } from '../src/modules/health/health.module.js';
+import { InvestmentsController } from '../src/modules/investments/investments.controller.js';
+import { InvestmentsService } from '../src/modules/investments/investments.service.js';
 import { PaymentMethodsController } from '../src/modules/payment-methods/payment-methods.controller.js';
 import { PaymentMethodsService } from '../src/modules/payment-methods/payment-methods.service.js';
 import { PaymentMethodsRepository } from '../src/modules/payment-methods/repositories/payment-methods.repository.js';
@@ -42,7 +44,11 @@ import { SalariesController } from '../src/modules/salaries/salaries.controller.
 import { SalariesService } from '../src/modules/salaries/salaries.service.js';
 
 function pgError(code: string) {
-  return new QueryFailedError('SQL', [], Object.assign(new Error(`pg ${code}`), { code }));
+  return new QueryFailedError(
+    'SQL',
+    [],
+    Object.assign(new Error(`pg ${code}`), { code }),
+  );
 }
 
 interface SalaryRecord {
@@ -149,7 +155,8 @@ describe('Rupaid API (E2E)', () => {
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
-    process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/rupaid_test';
+    process.env.DATABASE_URL =
+      'postgresql://test:test@localhost:5432/rupaid_test';
     process.env.JWT_SECRET = 'test-secret-with-at-least-32-characters-long';
     process.env.JWT_TTL = '15m';
     process.env.JWT_ISSUER = 'rupaid-api';
@@ -157,13 +164,17 @@ describe('Rupaid API (E2E)', () => {
     process.env.THROTTLE_TTL_MS = '60000';
     process.env.THROTTLE_LIMIT = '100';
     process.env.CORS_ORIGINS = '';
+    process.env.API_KEY_COINGECKO = 'test-coingecko-key';
+    process.env.API_KEY_BRAPIDEV = 'test-brapi-key';
 
     const fastHasher = new PasswordHasher({ logN: 10 });
     const passwordHash = await fastHasher.hash('secret123');
 
     const usersRepositoryStub = {
       findById: (id: string) =>
-        Promise.resolve(id === userId ? { id: userId, email: 'owner@rupaid.local' } : null),
+        Promise.resolve(
+          id === userId ? { id: userId, email: 'owner@rupaid.local' } : null,
+        ),
       findCredentialsByEmail: (email: string) =>
         Promise.resolve(
           email === 'owner@rupaid.local'
@@ -175,8 +186,14 @@ describe('Rupaid API (E2E)', () => {
 
     const salariesRepositoryStub = {
       findByFirstDay: (ownerId: string, firstDay: string) =>
-        Promise.resolve(salariesStore.get(salaryKey(ownerId, firstDay)) ?? null),
-      upsertByFirstDay: (ownerId: string, firstDay: string, dto: UpsertSalaryDto) => {
+        Promise.resolve(
+          salariesStore.get(salaryKey(ownerId, firstDay)) ?? null,
+        ),
+      upsertByFirstDay: (
+        ownerId: string,
+        firstDay: string,
+        dto: UpsertSalaryDto,
+      ) => {
         const key = salaryKey(ownerId, firstDay);
         const existing = salariesStore.get(key);
         const now = new Date();
@@ -197,21 +214,26 @@ describe('Rupaid API (E2E)', () => {
     const categoriesRepositoryStub = {
       findAllOrdered: () =>
         Promise.resolve(
-          [...categoriesStore.values()].sort((a, b) => a.name.localeCompare(b.name)),
+          [...categoriesStore.values()].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
         ),
     };
 
     const paymentMethodsRepositoryStub = {
       findAllOrdered: () =>
         Promise.resolve(
-          [...paymentMethodsStore.values()].sort((a, b) => a.name.localeCompare(b.name)),
+          [...paymentMethodsStore.values()].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
         ),
     };
 
     const expensesRepositoryStub = {
       findById: (ownerId: string, id: string) => {
         const existing = expensesStore.get(id);
-        if (!existing || existing.userId !== ownerId) return Promise.resolve(null);
+        if (!existing || existing.userId !== ownerId)
+          return Promise.resolve(null);
         return Promise.resolve({
           ...existing,
           category: categoriesStore.get(existing.categoryId)!,
@@ -221,7 +243,8 @@ describe('Rupaid API (E2E)', () => {
       findFiltered: (ownerId: string, query: ListExpensesQueryDto) => {
         const owned = [...expensesStore.values()].filter((e) => {
           if (e.userId !== ownerId) return false;
-          if (query.categoryId && e.categoryId !== query.categoryId) return false;
+          if (query.categoryId && e.categoryId !== query.categoryId)
+            return false;
           return true;
         });
 
@@ -252,13 +275,16 @@ describe('Rupaid API (E2E)', () => {
             };
           })
           .filter((row): row is NonNullable<typeof row> => row !== null)
-          .sort((a, b) => b.impact.occurrenceDate.localeCompare(a.impact.occurrenceDate))
+          .sort((a, b) =>
+            b.impact.occurrenceDate.localeCompare(a.impact.occurrenceDate),
+          )
           .slice(0, query.limit);
 
         return Promise.resolve(rows);
       },
       createAndSave: (ownerId: string, dto: CreateExpenseDto) => {
-        if (!categoriesStore.has(dto.categoryId)) return Promise.reject(pgError('23503'));
+        if (!categoriesStore.has(dto.categoryId))
+          return Promise.reject(pgError('23503'));
         if (!paymentMethodsStore.has(dto.paymentMethodId)) {
           return Promise.reject(pgError('23503'));
         }
@@ -284,11 +310,15 @@ describe('Rupaid API (E2E)', () => {
       },
       updateById: (ownerId: string, id: string, dto: UpdateExpenseDto) => {
         const existing = expensesStore.get(id);
-        if (!existing || existing.userId !== ownerId) return Promise.resolve(null);
+        if (!existing || existing.userId !== ownerId)
+          return Promise.resolve(null);
         if (dto.categoryId && !categoriesStore.has(dto.categoryId)) {
           return Promise.reject(pgError('23503'));
         }
-        if (dto.paymentMethodId && !paymentMethodsStore.has(dto.paymentMethodId)) {
+        if (
+          dto.paymentMethodId &&
+          !paymentMethodsStore.has(dto.paymentMethodId)
+        ) {
           return Promise.reject(pgError('23503'));
         }
         const categoryId = dto.categoryId ?? existing.categoryId;
@@ -298,7 +328,10 @@ describe('Rupaid API (E2E)', () => {
           ...dto,
           categoryId,
           paymentMethodId,
-          cancelledAt: dto.cancelledAt === undefined ? existing.cancelledAt : dto.cancelledAt,
+          cancelledAt:
+            dto.cancelledAt === undefined
+              ? existing.cancelledAt
+              : dto.cancelledAt,
           category: categoriesStore.get(categoryId)!,
           paymentMethod: paymentMethodsStore.get(paymentMethodId)!,
           updatedAt: new Date(),
@@ -308,9 +341,101 @@ describe('Rupaid API (E2E)', () => {
       },
       deleteById: (ownerId: string, id: string) => {
         const existing = expensesStore.get(id);
-        if (!existing || existing.userId !== ownerId) return Promise.resolve(false);
+        if (!existing || existing.userId !== ownerId)
+          return Promise.resolve(false);
         expensesStore.delete(id);
         return Promise.resolve(true);
+      },
+    };
+
+    const investmentsServiceStub = {
+      getOverview: () =>
+        Promise.resolve({
+          macro: {
+            selic: { latest: { date: '2026-12-01', value: 12.25 }, series: [] },
+            ipcaMonth: {
+              latest: { date: '2026-11-01', value: 0.3 },
+              series: [],
+            },
+            ipca12m: { latest: { date: '2026-11-01', value: 4.1 }, series: [] },
+            usdBrl: { latest: { date: '2026-12-24', value: 5.4 }, series: [] },
+          },
+          indexes: [],
+          crypto: [],
+          stocks: [],
+          fiis: [],
+        }),
+      getMacro: () =>
+        Promise.resolve({
+          selic: { latest: { date: '2026-12-01', value: 12.25 }, series: [] },
+          ipcaMonth: { latest: { date: '2026-11-01', value: 0.3 }, series: [] },
+          ipca12m: { latest: { date: '2026-11-01', value: 4.1 }, series: [] },
+          usdBrl: { latest: { date: '2026-12-24', value: 5.4 }, series: [] },
+        }),
+      listCrypto: () =>
+        Promise.resolve([
+          {
+            kind: 'crypto',
+            symbol: 'BTC',
+            name: 'Bitcoin',
+            priceBrl: 500_000,
+            changePercent: 1.2,
+            currency: 'BRL',
+            source: 'coingecko',
+            asOf: '2026-12-26T12:00:00.000Z',
+          },
+        ]),
+      getCrypto: (id: string) => {
+        if (id !== 'bitcoin') {
+          return Promise.reject(
+            new NotFoundException('Crypto asset not found'),
+          );
+        }
+        return Promise.resolve({
+          kind: 'crypto',
+          symbol: 'BTC',
+          name: 'Bitcoin',
+          priceBrl: 500_000,
+          changePercent: 1.2,
+          currency: 'BRL',
+          source: 'coingecko',
+          asOf: '2026-12-26T12:00:00.000Z',
+        });
+      },
+      listAssets: () =>
+        Promise.resolve([
+          {
+            kind: 'fii',
+            symbol: 'MXRF11',
+            name: 'Maxi Renda',
+            priceBrl: 10.5,
+            changePercent: 0.4,
+            currency: 'BRL',
+            source: 'brapi',
+            asOf: '2026-12-26T12:00:00.000Z',
+          },
+        ]),
+      getAsset: (ticker: string) => {
+        if (ticker !== 'MXRF11') {
+          return Promise.reject(new NotFoundException('Asset not found'));
+        }
+        return Promise.resolve({
+          kind: 'fii',
+          symbol: 'MXRF11',
+          name: 'Maxi Renda',
+          priceBrl: 10.5,
+          changePercent: 0.4,
+          currency: 'BRL',
+          source: 'brapi',
+          asOf: '2026-12-26T12:00:00.000Z',
+          fiiFundamentals: {
+            referenceDate: '2026-11-01',
+            equityBrl: 1_500_000,
+            bookValuePerShareBrl: 98.4,
+            shareholders: 1200,
+            source: 'cvm',
+          },
+        });
       },
     };
 
@@ -324,7 +449,9 @@ describe('Rupaid API (E2E)', () => {
           a.name.localeCompare(b.name),
         );
 
-        const owned = [...expensesStore.values()].filter((e) => e.userId === ownerId);
+        const owned = [...expensesStore.values()].filter(
+          (e) => e.userId === ownerId,
+        );
         const currentImpacts = owned
           .map((exp) => ({ exp, impact: expenseMonthImpact(exp, month) }))
           .filter((row) => row.impact !== null);
@@ -340,7 +467,10 @@ describe('Rupaid API (E2E)', () => {
             exp.categoryId,
             (catMap.get(exp.categoryId) ?? 0) + impact!.monthAmountCents,
           );
-          typeMap.set(exp.type, (typeMap.get(exp.type) ?? 0) + impact!.monthAmountCents);
+          typeMap.set(
+            exp.type,
+            (typeMap.get(exp.type) ?? 0) + impact!.monthAmountCents,
+          );
         }
 
         return Promise.resolve({
@@ -355,10 +485,12 @@ describe('Rupaid API (E2E)', () => {
             color: c.color,
             monthlyLimitCents: null,
           })),
-          spentByCategory: [...catMap.entries()].map(([categoryId, totalCents]) => ({
-            categoryId,
-            totalCents,
-          })),
+          spentByCategory: [...catMap.entries()].map(
+            ([categoryId, totalCents]) => ({
+              categoryId,
+              totalCents,
+            }),
+          ),
           spentByType: [...typeMap.entries()].map(([type, totalCents]) => ({
             type,
             totalCents,
@@ -394,6 +526,7 @@ describe('Rupaid API (E2E)', () => {
         SalariesController,
         ExpensesController,
         DashboardController,
+        InvestmentsController,
       ],
       providers: [
         AuthService,
@@ -403,10 +536,14 @@ describe('Rupaid API (E2E)', () => {
         SalariesService,
         ExpensesService,
         DashboardService,
+        { provide: InvestmentsService, useValue: investmentsServiceStub },
         { provide: UsersRepository, useValue: usersRepositoryStub },
         { provide: SalariesRepository, useValue: salariesRepositoryStub },
         { provide: CategoriesRepository, useValue: categoriesRepositoryStub },
-        { provide: PaymentMethodsRepository, useValue: paymentMethodsRepositoryStub },
+        {
+          provide: PaymentMethodsRepository,
+          useValue: paymentMethodsRepositoryStub,
+        },
         { provide: ExpensesRepository, useValue: expensesRepositoryStub },
         { provide: DashboardRepository, useValue: dashboardRepositoryStub },
       ],
@@ -505,11 +642,9 @@ describe('Rupaid API (E2E)', () => {
         .set('Authorization', `Bearer ${token}`)
         .expect(200)
         .expect((res) => {
-          expect(res.body.map((item: { code: string }) => item.code).sort()).toEqual([
-            'CREDIT',
-            'DEBIT',
-            'PIX',
-          ]);
+          expect(
+            res.body.map((item: { code: string }) => item.code).sort(),
+          ).toEqual(['CREDIT', 'DEBIT', 'PIX']);
         });
 
       await request(app.getHttpServer())
@@ -685,9 +820,9 @@ describe('Rupaid API (E2E)', () => {
         .set('Authorization', `Bearer ${token}`)
         .expect(200)
         .expect((res) => {
-          expect(res.body.map((item: { description: string }) => item.description)).toEqual([
-            'Netflix',
-          ]);
+          expect(
+            res.body.map((item: { description: string }) => item.description),
+          ).toEqual(['Netflix']);
         });
     });
   });
@@ -756,6 +891,55 @@ describe('Rupaid API (E2E)', () => {
             diffPercent: 28,
           });
         });
+    });
+
+    it('serves cached investment market data and rejects invalid queries', async () => {
+      await request(app.getHttpServer())
+        .get('/investments/overview')
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .get('/investments/overview')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.macro.selic.latest.value).toBe(12.25);
+        });
+
+      await request(app.getHttpServer())
+        .get('/investments/crypto?limit=5')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body[0].symbol).toBe('BTC');
+          expect(res.body[0].priceBrl).toBe(500_000);
+        });
+
+      await request(app.getHttpServer())
+        .get('/investments/assets?type=fii')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body[0].symbol).toBe('MXRF11');
+        });
+
+      await request(app.getHttpServer())
+        .get('/investments/assets/MXRF11')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.fiiFundamentals.source).toBe('cvm');
+        });
+
+      await request(app.getHttpServer())
+        .get('/investments/assets?type=crypto')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .get('/investments/crypto/missing-coin')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(404);
     });
 
     it('throttles repeated POST /auth/login attempts with 429 Too Many Requests', async () => {

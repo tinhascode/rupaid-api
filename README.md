@@ -45,6 +45,8 @@ Preencha os campos do `.env`:
 | `CORS_ORIGINS` | Não | `http://localhost:4200` | Lista de origens permitidas separadas por vírgula |
 | `SEED_EMAIL` | Seed | `voce@exemplo.com` | E-mail do seu usuário pessoal (usado só em `npm run seed`) |
 | `SEED_PASSWORD` | Seed | `sua-senha-forte` | Senha do seu usuário pessoal (usado só em `npm run seed`) |
+| `API_KEY_COINGECKO` | **Sim** | *(demo key)* | Chave Demo da CoinGecko para cotações de cripto |
+| `API_KEY_BRAPIDEV` | **Sim** | *(token)* | Token da brapi.dev para ações, FIIs, ETFs e BDRs |
 
 > **Atenção:** o `.env` está no `.gitignore` e nunca deve ser versionado.
 
@@ -142,9 +144,16 @@ curl http://localhost:3000/dashboard/2027-01 \
 | `PATCH` | `/expenses/:id` | Bearer | Edita um gasto do usuário (`cancelledAt` cancela ou reativa uma recorrência) |
 | `DELETE` | `/expenses/:id` | Bearer | Remove um gasto do usuário |
 | `GET` | `/dashboard/:month` | Bearer | Métricas consolidadas do mês (`YYYY-MM`) do usuário |
+| `GET` | `/investments/overview` | Bearer | Visão geral da aba de investimentos (macro, índices e tops) |
+| `GET` | `/investments/macro` | Bearer | Selic, IPCA e dólar PTAX |
+| `GET` | `/investments/crypto` | Bearer | Top criptos ou busca (`?limit=&search=`) |
+| `GET` | `/investments/crypto/:id` | Bearer | Detalhe de uma cripto |
+| `GET` | `/investments/assets` | Bearer | Top ou busca de ações, FIIs, ETFs e BDRs (`?type=&limit=&search=`) |
+| `GET` | `/investments/assets/:ticker` | Bearer | Detalhe de um ativo da B3; FII inclui fundamentos da CVM quando o cache já carregou |
 
 **Convenções importantes:**
-- Todos os valores monetários são inteiros em **centavos** (`R$ 49,90` = `4990`).
+- Valores de salário e gastos são inteiros em **centavos** (`R$ 49,90` = `4990`). Preços de mercado da aba de investimentos vêm em reais decimais (`priceBrl`).
+- A aba de investimentos lê cache interno (cotações 5 min, listas 15 min, macro 6 h, CVM 24 h) para não bater nas APIs externas a cada request.
 - Categorias e métodos de pagamento são catálogos somente leitura (`PIX`, `CREDIT`, `DEBIT`, `BOLETO`, `VOUCHER`, `CASH`, `TRANSFER`, `OTHER`).
 - `type`: `FIXED` ou `VARIABLE`.
 - `recurrence`: `NONE` (padrão), `MONTHLY` ou `YEARLY`. Mensal cobra o valor cheio todo mês; anual rateia em 12 meses e renova até cancelar com `cancelledAt`.

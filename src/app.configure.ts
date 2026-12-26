@@ -1,4 +1,7 @@
-import { type INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
+import {
+  type INestApplication,
+  StandardSchemaValidationPipe,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import express from 'express';
@@ -36,13 +39,14 @@ export function configureApp(app: INestApplication): void {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Rupaid API')
       .setDescription(
-        'API de controle financeiro (salario e gastos por usuario, catalogos de categorias e metodos de pagamento, dashboard)',
+        'API de controle financeiro (salario e gastos por usuario, catalogos de categorias e metodos de pagamento, investimentos e dashboard)',
       )
       .setVersion('1.0.0')
       .addBearerAuth()
       .build();
 
-    const documentFactory = () => SwaggerModule.createDocument(app, swaggerConfig);
+    const documentFactory = () =>
+      SwaggerModule.createDocument(app, swaggerConfig);
     SwaggerModule.setup('docs', app, documentFactory);
   }
 }

@@ -1,6 +1,7 @@
 import { AuthenticationModule } from '@nestjs/authentication';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { type Env, envSchema } from './config/env.schema.js';
 import { AuthModule } from './modules/auth/auth.module.js';
@@ -8,6 +9,7 @@ import { CategoriesModule } from './modules/categories/categories.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { ExpensesModule } from './modules/expenses/expenses.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { InvestmentsModule } from './modules/investments/investments.module.js';
 import { PaymentMethodsModule } from './modules/payment-methods/payment-methods.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
 import { SalariesModule } from './modules/salaries/salaries.module.js';
@@ -47,6 +49,7 @@ import { SalariesModule } from './modules/salaries/salaries.module.js';
         refreshToken: false,
       }),
     }),
+    ScheduleModule.forRoot(),
     RateLimitModule,
     HealthModule,
     AuthModule,
@@ -55,6 +58,7 @@ import { SalariesModule } from './modules/salaries/salaries.module.js';
     SalariesModule,
     ExpensesModule,
     DashboardModule,
+    InvestmentsModule,
   ],
 })
 export class AppModule {}
