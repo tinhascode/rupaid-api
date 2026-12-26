@@ -19,8 +19,6 @@ import { JwtAuth } from '../src/modules/auth/jwt-auth.provider.js';
 import { UsersRepository } from '../src/modules/auth/repositories/users.repository.js';
 import { CategoriesController } from '../src/modules/categories/categories.controller.js';
 import { CategoriesService } from '../src/modules/categories/categories.service.js';
-import type { CreateCategoryDto } from '../src/modules/categories/dto/create-category.dto.js';
-import type { UpdateCategoryDto } from '../src/modules/categories/dto/update-category.dto.js';
 import { CategoriesRepository } from '../src/modules/categories/repositories/categories.repository.js';
 import { DashboardController } from '../src/modules/dashboard/dashboard.controller.js';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service.js';
@@ -28,12 +26,15 @@ import { DashboardRepository } from '../src/modules/dashboard/repositories/dashb
 import type { CreateExpenseDto } from '../src/modules/expenses/dto/create-expense.dto.js';
 import type { ListExpensesQueryDto } from '../src/modules/expenses/dto/list-expenses-query.dto.js';
 import type { UpdateExpenseDto } from '../src/modules/expenses/dto/update-expense.dto.js';
-import type { ExpenseType, PaymentMethod } from '../src/modules/expenses/entities/expense.entity.js';
+import type { ExpenseType } from '../src/modules/expenses/entities/expense.entity.js';
 import { ExpensesController } from '../src/modules/expenses/expenses.controller.js';
 import { ExpensesService } from '../src/modules/expenses/expenses.service.js';
 import { ExpensesRepository } from '../src/modules/expenses/repositories/expenses.repository.js';
 import { DatabaseHealthIndicator } from '../src/modules/health/database.health.js';
 import { HealthModule } from '../src/modules/health/health.module.js';
+import { PaymentMethodsController } from '../src/modules/payment-methods/payment-methods.controller.js';
+import { PaymentMethodsService } from '../src/modules/payment-methods/payment-methods.service.js';
+import { PaymentMethodsRepository } from '../src/modules/payment-methods/repositories/payment-methods.repository.js';
 import { RateLimitModule } from '../src/modules/rate-limit/rate-limit.module.js';
 import type { UpsertSalaryDto } from '../src/modules/salaries/dto/upsert-salary.dto.js';
 import { SalariesRepository } from '../src/modules/salaries/repositories/salaries.repository.js';
@@ -46,6 +47,7 @@ function pgError(code: string) {
 
 interface SalaryRecord {
   id: string;
+  userId: string;
   month: string;
   grossCents: number;
   netCents: number;
@@ -57,20 +59,28 @@ interface CategoryRecord {
   id: string;
   name: string;
   color: string;
-  monthlyLimitCents: number | null;
-  expenses: ExpenseRecord[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface PaymentMethodRecord {
+  id: string;
+  code: string;
+  name: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
 interface ExpenseRecord {
   id: string;
+  userId: string;
   description: string;
   amountCents: number;
   date: string;
   categoryId: string;
   category: CategoryRecord;
-  paymentMethod: PaymentMethod;
+  paymentMethodId: string;
+  paymentMethod: PaymentMethodRecord;
   type: ExpenseType;
   createdAt: Date;
   updatedAt: Date;
@@ -81,9 +91,59 @@ describe('Rupaid API (E2E)', () => {
   let token: string;
 
   const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const foodCategoryId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const rentCategoryId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const pixMethodId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const debitMethodId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  const creditMethodId = '99999999-9999-4999-8999-999999999999';
+
   const salariesStore = new Map<string, SalaryRecord>();
   const categoriesStore = new Map<string, CategoryRecord>();
+  const paymentMethodsStore = new Map<string, PaymentMethodRecord>();
   const expensesStore = new Map<string, ExpenseRecord>();
+
+  function salaryKey(ownerId: string, firstDay: string) {
+    return `${ownerId}:${firstDay}`;
+  }
+
+  function seedCatalogs() {
+    const now = new Date();
+    categoriesStore.set(foodCategoryId, {
+      id: foodCategoryId,
+      name: 'Alimentacao',
+      color: '#EF4444',
+      createdAt: now,
+      updatedAt: now,
+    });
+    categoriesStore.set(rentCategoryId, {
+      id: rentCategoryId,
+      name: 'Moradia',
+      color: '#3B82F6',
+      createdAt: now,
+      updatedAt: now,
+    });
+    paymentMethodsStore.set(pixMethodId, {
+      id: pixMethodId,
+      code: 'PIX',
+      name: 'Pix',
+      createdAt: now,
+      updatedAt: now,
+    });
+    paymentMethodsStore.set(debitMethodId, {
+      id: debitMethodId,
+      code: 'DEBIT',
+      name: 'Debito',
+      createdAt: now,
+      updatedAt: now,
+    });
+    paymentMethodsStore.set(creditMethodId, {
+      id: creditMethodId,
+      code: 'CREDIT',
+      name: 'Credito',
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
 
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
@@ -112,20 +172,22 @@ describe('Rupaid API (E2E)', () => {
     };
 
     const salariesRepositoryStub = {
-      findByFirstDay: (firstDay: string) =>
-        Promise.resolve(salariesStore.get(firstDay) ?? null),
-      upsertByFirstDay: (firstDay: string, dto: UpsertSalaryDto) => {
-        const existing = salariesStore.get(firstDay);
+      findByFirstDay: (ownerId: string, firstDay: string) =>
+        Promise.resolve(salariesStore.get(salaryKey(ownerId, firstDay)) ?? null),
+      upsertByFirstDay: (ownerId: string, firstDay: string, dto: UpsertSalaryDto) => {
+        const key = salaryKey(ownerId, firstDay);
+        const existing = salariesStore.get(key);
         const now = new Date();
         const record: SalaryRecord = {
           id: existing?.id ?? randomUUID(),
+          userId: ownerId,
           month: firstDay,
           grossCents: dto.grossCents,
           netCents: dto.netCents,
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
         };
-        salariesStore.set(firstDay, record);
+        salariesStore.set(key, record);
         return Promise.resolve(record);
       },
     };
@@ -135,58 +197,23 @@ describe('Rupaid API (E2E)', () => {
         Promise.resolve(
           [...categoriesStore.values()].sort((a, b) => a.name.localeCompare(b.name)),
         ),
-      createAndSave: (dto: CreateCategoryDto) => {
-        for (const existing of categoriesStore.values()) {
-          if (existing.name === dto.name) return Promise.reject(pgError('23505'));
-        }
-        const now = new Date();
-        const record: CategoryRecord = {
-          id: randomUUID(),
-          name: dto.name,
-          color: dto.color,
-          monthlyLimitCents: dto.monthlyLimitCents ?? null,
-          expenses: [],
-          createdAt: now,
-          updatedAt: now,
-        };
-        categoriesStore.set(record.id, record);
-        return Promise.resolve(record);
-      },
-      updateById: (id: string, dto: UpdateCategoryDto) => {
-        const existing = categoriesStore.get(id);
-        if (!existing) return Promise.resolve(null);
-        if (dto.name) {
-          for (const other of categoriesStore.values()) {
-            if (other.id !== id && other.name === dto.name) {
-              return Promise.reject(pgError('23505'));
-            }
-          }
-        }
-        const updated: CategoryRecord = {
-          ...existing,
-          ...dto,
-          updatedAt: new Date(),
-        };
-        categoriesStore.set(id, updated);
-        return Promise.resolve(updated);
-      },
-      deleteById: (id: string) => {
-        if (!categoriesStore.has(id)) return Promise.resolve(false);
-        for (const expense of expensesStore.values()) {
-          if (expense.categoryId === id) return Promise.reject(pgError('23503'));
-        }
-        categoriesStore.delete(id);
-        return Promise.resolve(true);
-      },
+    };
+
+    const paymentMethodsRepositoryStub = {
+      findAllOrdered: () =>
+        Promise.resolve(
+          [...paymentMethodsStore.values()].sort((a, b) => a.name.localeCompare(b.name)),
+        ),
     };
 
     const expensesRepositoryStub = {
-      findFiltered: (query: ListExpensesQueryDto) => {
+      findFiltered: (ownerId: string, query: ListExpensesQueryDto) => {
         const startDate = query.month ? monthToFirstDay(query.month) : undefined;
         const endDate = query.month ? nextMonthFirstDay(query.month) : undefined;
 
         const filtered = [...expensesStore.values()]
           .filter((e) => {
+            if (e.userId !== ownerId) return false;
             if (startDate && e.date < startDate) return false;
             if (endDate && e.date >= endDate) return false;
             if (query.categoryId && e.categoryId !== query.categoryId) return false;
@@ -194,21 +221,30 @@ describe('Rupaid API (E2E)', () => {
           })
           .sort((a, b) => b.date.localeCompare(a.date))
           .slice(0, query.limit)
-          .map((e) => ({ ...e, category: categoriesStore.get(e.categoryId)! }));
+          .map((e) => ({
+            ...e,
+            category: categoriesStore.get(e.categoryId)!,
+            paymentMethod: paymentMethodsStore.get(e.paymentMethodId)!,
+          }));
 
         return Promise.resolve(filtered);
       },
-      createAndSave: (dto: CreateExpenseDto) => {
+      createAndSave: (ownerId: string, dto: CreateExpenseDto) => {
         if (!categoriesStore.has(dto.categoryId)) return Promise.reject(pgError('23503'));
+        if (!paymentMethodsStore.has(dto.paymentMethodId)) {
+          return Promise.reject(pgError('23503'));
+        }
         const now = new Date();
         const record: ExpenseRecord = {
           id: randomUUID(),
+          userId: ownerId,
           description: dto.description,
           amountCents: dto.amountCents,
           date: dto.date,
           categoryId: dto.categoryId,
           category: categoriesStore.get(dto.categoryId)!,
-          paymentMethod: dto.paymentMethod,
+          paymentMethodId: dto.paymentMethodId,
+          paymentMethod: paymentMethodsStore.get(dto.paymentMethodId)!,
           type: dto.type,
           createdAt: now,
           updatedAt: now,
@@ -216,45 +252,54 @@ describe('Rupaid API (E2E)', () => {
         expensesStore.set(record.id, record);
         return Promise.resolve(record);
       },
-      updateById: (id: string, dto: UpdateExpenseDto) => {
+      updateById: (ownerId: string, id: string, dto: UpdateExpenseDto) => {
         const existing = expensesStore.get(id);
-        if (!existing) return Promise.resolve(null);
+        if (!existing || existing.userId !== ownerId) return Promise.resolve(null);
         if (dto.categoryId && !categoriesStore.has(dto.categoryId)) {
           return Promise.reject(pgError('23503'));
         }
+        if (dto.paymentMethodId && !paymentMethodsStore.has(dto.paymentMethodId)) {
+          return Promise.reject(pgError('23503'));
+        }
+        const categoryId = dto.categoryId ?? existing.categoryId;
+        const paymentMethodId = dto.paymentMethodId ?? existing.paymentMethodId;
         const updated: ExpenseRecord = {
           ...existing,
           ...dto,
-          category: categoriesStore.get(dto.categoryId ?? existing.categoryId)!,
+          categoryId,
+          paymentMethodId,
+          category: categoriesStore.get(categoryId)!,
+          paymentMethod: paymentMethodsStore.get(paymentMethodId)!,
           updatedAt: new Date(),
         };
         expensesStore.set(id, updated);
         return Promise.resolve(updated);
       },
-      deleteById: (id: string) => {
-        if (!expensesStore.has(id)) return Promise.resolve(false);
+      deleteById: (ownerId: string, id: string) => {
+        const existing = expensesStore.get(id);
+        if (!existing || existing.userId !== ownerId) return Promise.resolve(false);
         expensesStore.delete(id);
         return Promise.resolve(true);
       },
     };
 
     const dashboardRepositoryStub = {
-      getMonthlySnapshot: (month: string) => {
+      getMonthlySnapshot: (ownerId: string, month: string) => {
         const startDate = monthToFirstDay(month);
         const endDate = nextMonthFirstDay(month);
         const prevMonth = previousMonth(month);
         const prevStartDate = monthToFirstDay(prevMonth);
 
-        const salary = salariesStore.get(startDate) ?? null;
+        const salary = salariesStore.get(salaryKey(ownerId, startDate)) ?? null;
         const categories = [...categoriesStore.values()].sort((a, b) =>
           a.name.localeCompare(b.name),
         );
 
         const currentExpenses = [...expensesStore.values()].filter(
-          (e) => e.date >= startDate && e.date < endDate,
+          (e) => e.userId === ownerId && e.date >= startDate && e.date < endDate,
         );
         const previousExpenses = [...expensesStore.values()].filter(
-          (e) => e.date >= prevStartDate && e.date < startDate,
+          (e) => e.userId === ownerId && e.date >= prevStartDate && e.date < startDate,
         );
 
         const catMap = new Map<string, number>();
@@ -274,7 +319,7 @@ describe('Rupaid API (E2E)', () => {
             id: c.id,
             name: c.name,
             color: c.color,
-            monthlyLimitCents: c.monthlyLimitCents,
+            monthlyLimitCents: null,
           })),
           spentByCategory: [...catMap.entries()].map(([categoryId, totalCents]) => ({
             categoryId,
@@ -314,6 +359,7 @@ describe('Rupaid API (E2E)', () => {
       controllers: [
         AuthController,
         CategoriesController,
+        PaymentMethodsController,
         SalariesController,
         ExpensesController,
         DashboardController,
@@ -322,12 +368,14 @@ describe('Rupaid API (E2E)', () => {
         AuthService,
         JwtAuth,
         CategoriesService,
+        PaymentMethodsService,
         SalariesService,
         ExpensesService,
         DashboardService,
         { provide: UsersRepository, useValue: usersRepositoryStub },
         { provide: SalariesRepository, useValue: salariesRepositoryStub },
         { provide: CategoriesRepository, useValue: categoriesRepositoryStub },
+        { provide: PaymentMethodsRepository, useValue: paymentMethodsRepositoryStub },
         { provide: ExpensesRepository, useValue: expensesRepositoryStub },
         { provide: DashboardRepository, useValue: dashboardRepositoryStub },
       ],
@@ -354,7 +402,9 @@ describe('Rupaid API (E2E)', () => {
   beforeEach(() => {
     salariesStore.clear();
     categoriesStore.clear();
+    paymentMethodsStore.clear();
     expensesStore.clear();
+    seedCatalogs();
   });
 
   afterAll(async () => {
@@ -387,9 +437,17 @@ describe('Rupaid API (E2E)', () => {
 
     it('rejects unknown fields via strictObject (400) and invalid credentials (401)', async () => {
       await request(app.getHttpServer())
-        .post('/categories')
+        .post('/expenses')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Teste', color: '#111111', isAdmin: true })
+        .send({
+          description: 'Teste',
+          amountCents: 1000,
+          date: '2027-01-10',
+          categoryId: foodCategoryId,
+          paymentMethodId: pixMethodId,
+          type: 'VARIABLE',
+          isAdmin: true,
+        })
         .expect(400);
 
       await request(app.getHttpServer())
@@ -399,67 +457,41 @@ describe('Rupaid API (E2E)', () => {
     });
   });
 
-  describe('Categories CRUD', () => {
-    it('creates, lists, updates, rejects duplicates (409), and deletes a category', async () => {
-      const created = await request(app.getHttpServer())
-        .post('/categories')
-        .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Moradia', color: '#3B82F6', monthlyLimitCents: 250_000 })
-        .expect(201);
-
-      const categoryId = created.body.id as string;
-
+  describe('Catalogs', () => {
+    it('lists fixed categories and payment methods and rejects writes', async () => {
       await request(app.getHttpServer())
-        .post('/categories')
+        .get('/categories')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Moradia', color: '#111111' })
-        .expect(409);
-
-      await request(app.getHttpServer())
-        .patch(`/categories/${categoryId}`)
-        .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Casa', monthlyLimitCents: null })
         .expect(200)
         .expect((res) => {
-          expect(res.body.name).toBe('Casa');
-          expect(res.body.monthlyLimitCents).toBeNull();
+          expect(res.body).toHaveLength(2);
+          expect(res.body[0].name).toBe('Alimentacao');
+          expect(res.body[0].monthlyLimitCents).toBeUndefined();
         });
 
       await request(app.getHttpServer())
-        .delete(`/categories/${categoryId}`)
+        .get('/payment-methods')
         .set('Authorization', `Bearer ${token}`)
-        .expect(204);
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.map((item: { code: string }) => item.code).sort()).toEqual([
+            'CREDIT',
+            'DEBIT',
+            'PIX',
+          ]);
+        });
 
       await request(app.getHttpServer())
-        .delete(`/categories/${categoryId}`)
-        .set('Authorization', `Bearer ${token}`)
-        .expect(404);
-    });
-
-    it('blocks deleting a category that still has expenses (409)', async () => {
-      const cat = await request(app.getHttpServer())
         .post('/categories')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Alimentacao', color: '#EF4444' })
-        .expect(201);
+        .send({ name: 'Nova', color: '#111111' })
+        .expect(404);
 
       await request(app.getHttpServer())
-        .post('/expenses')
+        .post('/payment-methods')
         .set('Authorization', `Bearer ${token}`)
-        .send({
-          description: 'Almoco',
-          amountCents: 4500,
-          date: '2027-01-10',
-          categoryId: cat.body.id,
-          paymentMethod: 'PIX',
-          type: 'VARIABLE',
-        })
-        .expect(201);
-
-      await request(app.getHttpServer())
-        .delete(`/categories/${cat.body.id}`)
-        .set('Authorization', `Bearer ${token}`)
-        .expect(409);
+        .send({ code: 'TED', name: 'TED' })
+        .expect(404);
     });
   });
 
@@ -489,12 +521,6 @@ describe('Rupaid API (E2E)', () => {
 
   describe('Expenses CRUD, Filters & Pagination Limit', () => {
     it('creates, filters, enforces limit bounds (1..100), edits, and deletes expenses', async () => {
-      const food = await request(app.getHttpServer())
-        .post('/categories')
-        .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Alimentacao', color: '#EF4444' })
-        .expect(201);
-
       const exp1 = await request(app.getHttpServer())
         .post('/expenses')
         .set('Authorization', `Bearer ${token}`)
@@ -502,8 +528,8 @@ describe('Rupaid API (E2E)', () => {
           description: 'Mercado',
           amountCents: 15_000,
           date: '2027-01-10',
-          categoryId: food.body.id,
-          paymentMethod: 'DEBIT',
+          categoryId: foodCategoryId,
+          paymentMethodId: debitMethodId,
           type: 'VARIABLE',
         })
         .expect(201);
@@ -515,13 +541,12 @@ describe('Rupaid API (E2E)', () => {
           description: 'Padaria',
           amountCents: 2500,
           date: '2027-01-12',
-          categoryId: food.body.id,
-          paymentMethod: 'PIX',
+          categoryId: foodCategoryId,
+          paymentMethodId: pixMethodId,
           type: 'VARIABLE',
         })
         .expect(201);
 
-      // Respects limit=1
       await request(app.getHttpServer())
         .get('/expenses?month=2027-01&limit=1')
         .set('Authorization', `Bearer ${token}`)
@@ -529,15 +554,14 @@ describe('Rupaid API (E2E)', () => {
         .expect((res) => {
           expect(res.body).toHaveLength(1);
           expect(res.body[0].description).toBe('Padaria');
+          expect(res.body[0].paymentMethod.code).toBe('PIX');
         });
 
-      // Rejects limit > 100
       await request(app.getHttpServer())
         .get('/expenses?limit=101')
         .set('Authorization', `Bearer ${token}`)
         .expect(400);
 
-      // Edit & delete
       await request(app.getHttpServer())
         .patch(`/expenses/${exp1.body.id}`)
         .set('Authorization', `Bearer ${token}`)
@@ -556,18 +580,6 @@ describe('Rupaid API (E2E)', () => {
 
   describe('Dashboard & Login Rate Limiting', () => {
     it('computes all monthly metrics end-to-end', async () => {
-      const food = await request(app.getHttpServer())
-        .post('/categories')
-        .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Alimentacao', color: '#EF4444', monthlyLimitCents: 100_000 })
-        .expect(201);
-
-      const rent = await request(app.getHttpServer())
-        .post('/categories')
-        .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Moradia', color: '#3B82F6', monthlyLimitCents: 250_000 })
-        .expect(201);
-
       await request(app.getHttpServer())
         .put('/salaries/2027-02')
         .set('Authorization', `Bearer ${token}`)
@@ -581,8 +593,8 @@ describe('Rupaid API (E2E)', () => {
           description: 'Aluguel Jan',
           amountCents: 250_000,
           date: '2027-01-05',
-          categoryId: rent.body.id,
-          paymentMethod: 'PIX',
+          categoryId: rentCategoryId,
+          paymentMethodId: pixMethodId,
           type: 'FIXED',
         })
         .expect(201);
@@ -594,8 +606,8 @@ describe('Rupaid API (E2E)', () => {
           description: 'Aluguel Fev',
           amountCents: 200_000,
           date: '2027-02-05',
-          categoryId: rent.body.id,
-          paymentMethod: 'PIX',
+          categoryId: rentCategoryId,
+          paymentMethodId: pixMethodId,
           type: 'FIXED',
         })
         .expect(201);
@@ -607,8 +619,8 @@ describe('Rupaid API (E2E)', () => {
           description: 'Supermercado Fev',
           amountCents: 120_000,
           date: '2027-02-14',
-          categoryId: food.body.id,
-          paymentMethod: 'CREDIT',
+          categoryId: foodCategoryId,
+          paymentMethodId: creditMethodId,
           type: 'VARIABLE',
         })
         .expect(201);
@@ -633,8 +645,6 @@ describe('Rupaid API (E2E)', () => {
     });
 
     it('throttles repeated POST /auth/login attempts with 429 Too Many Requests', async () => {
-      // 2 login calls already occurred above (beforeAll + invalid credentials test);
-      // hitting the route until exceeding the 5 req/min limit triggers 429.
       let got429 = false;
       for (let i = 0; i < 6; i++) {
         const res = await request(app.getHttpServer())
