@@ -18,6 +18,14 @@ export const envSchema = z.object({
   CORS_ORIGINS: z.string().default(''),
   API_KEY_COINGECKO: z.string().min(1),
   API_KEY_BRAPIDEV: z.string().min(1),
+  MAIL_TRANSPORT: z.enum(['file', 'smtp']).optional(),
+  SMTP_URL: z.string().default(''),
+  SMTP_STARTTLS: z.preprocess(
+    (value) => (value === '' || value === undefined ? undefined : value),
+    z.enum(['required', 'opportunistic', 'never']).optional(),
+  ),
+  MAIL_FROM: z.string().min(1).default('Rupaid <noreply@rupaid.local>'),
+  MAIL_DIRECTORY: z.string().min(1).default('var/mail'),
 });
 
 export type Env = z.infer<typeof envSchema>;

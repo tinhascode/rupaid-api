@@ -1,0 +1,68 @@
+<p style="margin:0 0 6px;color:#1f6f50;font-size:13px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;">{{ title }}</p>
+<p style="margin:0 0 18px;color:#597067;font-size:14px;">{{ periodLabel }}</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0f2e24;border-radius:20px;">
+  <tr>
+    <td style="padding:22px 22px 20px;">
+      <p style="margin:0 0 6px;color:#e3efe6;font-size:13px;">{{ periodTotalLabel }}</p>
+      <p style="margin:0;color:#c8f169;font-size:32px;line-height:1.1;font-weight:700;letter-spacing:-0.04em;">{{ periodTotal }}</p>
+      {{#if committedLabel}}
+      <p style="margin:14px 0 0;color:#e3efe6;font-size:13px;">{{ committedLabel }}</p>
+      {{/if}}
+    </td>
+  </tr>
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px;">
+  {{#if monthSpent}}
+  <tr>
+    <td style="padding:10px 0;border-bottom:1px solid #dfe5df;color:#597067;font-size:14px;">Gastos do mês</td>
+    <td align="right" style="padding:10px 0;border-bottom:1px solid #dfe5df;color:#0f2e24;font-size:14px;font-weight:600;">{{ monthSpent }}</td>
+  </tr>
+  {{/if}}
+  {{#if salaryNet}}
+  <tr>
+    <td style="padding:10px 0;border-bottom:1px solid #dfe5df;color:#597067;font-size:14px;">Salário líquido</td>
+    <td align="right" style="padding:10px 0;border-bottom:1px solid #dfe5df;color:#0f2e24;font-size:14px;font-weight:600;">{{ salaryNet }}</td>
+  </tr>
+  {{/if}}
+  {{#if balance}}
+  <tr>
+    <td style="padding:10px 0;border-bottom:1px solid #dfe5df;color:#597067;font-size:14px;">Saldo do mês</td>
+    <td align="right" style="padding:10px 0;border-bottom:1px solid #dfe5df;color:#0f2e24;font-size:14px;font-weight:600;">{{ balance }}</td>
+  </tr>
+  {{/if}}
+</table>
+
+{{#if hasCategories}}
+<p style="margin:22px 0 8px;color:#0f2e24;font-size:15px;font-weight:700;">Por categoria</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+  {{#each categories}}
+  <tr>
+    <td style="padding:8px 0;color:#0f2e24;font-size:14px;">{{ name }}</td>
+    <td align="right" style="padding:8px 0;color:#0f2e24;font-size:14px;font-weight:600;">{{ total }}</td>
+  </tr>
+  {{/each}}
+</table>
+{{/if}}
+
+{{#if hasExpenses}}
+<p style="margin:22px 0 8px;color:#0f2e24;font-size:15px;font-weight:700;">Lançamentos</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+  {{#each expenses}}
+  <tr>
+    <td style="padding:8px 0;color:#597067;font-size:14px;">{{ day }} · {{ description }}</td>
+    <td align="right" style="padding:8px 0;color:#0f2e24;font-size:14px;font-weight:600;">{{ amount }}</td>
+  </tr>
+  {{/each}}
+</table>
+{{#if extraExpensesLabel}}
+<p style="margin:8px 0 0;color:#597067;font-size:13px;">{{ extraExpensesLabel }}</p>
+{{/if}}
+{{else}}
+<p style="margin:22px 0 0;color:#597067;font-size:14px;">{{ emptyLabel }}</p>
+{{/if}}
+
+{{#if birthdayMessage}}
+<p style="margin:22px 0 0;padding:14px 16px;background:#e8f3eb;border-radius:14px;color:#1f6f50;font-size:14px;font-weight:600;">{{ birthdayMessage }}</p>
+{{/if}}

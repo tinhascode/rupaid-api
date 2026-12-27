@@ -1,9 +1,12 @@
 import { AuthenticationModule } from '@nestjs/authentication';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { FileTemplateEngine, MailModule } from '@nestjs/mail';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { join } from 'node:path';
 import { type Env, envSchema } from './config/env.schema.js';
+import { resolveMailTransport } from './mail/mail.transport.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { CategoriesModule } from './modules/categories/categories.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
@@ -51,6 +54,23 @@ import { UsersModule } from './modules/users/users.module.js';
       }),
     }),
     ScheduleModule.forRoot(),
+    MailModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        transport: resolveMailTransport({
+          MAIL_TRANSPORT: config.get('MAIL_TRANSPORT', { infer: true }),
+          SMTP_URL: config.get('SMTP_URL', { infer: true }),
+          SMTP_STARTTLS: config.get('SMTP_STARTTLS', { infer: true }),
+          MAIL_DIRECTORY: config.get('MAIL_DIRECTORY', { infer: true }),
+        }),
+        templates: new FileTemplateEngine({
+          dir: join(import.meta.dirname, 'mail/templates'),
+          layout: 'layout',
+          cache: config.get('NODE_ENV', { infer: true }) === 'production',
+        }),
+        from: config.get('MAIL_FROM', { infer: true }),
+      }),
+    }),
     RateLimitModule,
     HealthModule,
     AuthModule,

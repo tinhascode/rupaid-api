@@ -19,6 +19,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder --chown=node:node /app/dist ./dist
+RUN mkdir -p /app/var/mail && chown -R node:node /app/var
 USER node
 
 EXPOSE 3000
