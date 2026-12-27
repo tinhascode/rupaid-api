@@ -18,6 +18,9 @@ export const envSchema = z.object({
   CORS_ORIGINS: z.string().default(''),
   API_KEY_COINGECKO: z.string().min(1),
   API_KEY_BRAPIDEV: z.string().min(1),
+  EVOLUTION_API_BASE_URL: z.url().default('http://localhost:8081'),
+  EVOLUTION_API_KEY: z.string().min(1),
+  EVOLUTION_INSTANCE: z.string().default(''),
   MAIL_TRANSPORT: z.enum(['file', 'smtp']).optional(),
   SMTP_URL: z.string().default(''),
   SMTP_STARTTLS: z.preprocess(

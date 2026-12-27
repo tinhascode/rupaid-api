@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { AuthenticationModule, PasswordHasher } from '@nestjs/authentication';
-import { NotFoundException, type INestApplication } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  type INestApplication,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -34,6 +38,8 @@ import { DatabaseHealthIndicator } from '../src/modules/health/database.health.j
 import { HealthModule } from '../src/modules/health/health.module.js';
 import { InvestmentsController } from '../src/modules/investments/investments.controller.js';
 import { InvestmentsService } from '../src/modules/investments/investments.service.js';
+import { NotificationsController } from '../src/modules/notifications/notifications.controller.js';
+import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
 import { PaymentMethodsController } from '../src/modules/payment-methods/payment-methods.controller.js';
 import { PaymentMethodsService } from '../src/modules/payment-methods/payment-methods.service.js';
 import { PaymentMethodsRepository } from '../src/modules/payment-methods/repositories/payment-methods.repository.js';
@@ -42,6 +48,8 @@ import type { UpsertSalaryDto } from '../src/modules/salaries/dto/upsert-salary.
 import { SalariesRepository } from '../src/modules/salaries/repositories/salaries.repository.js';
 import { SalariesController } from '../src/modules/salaries/salaries.controller.js';
 import { SalariesService } from '../src/modules/salaries/salaries.service.js';
+import { UsersController } from '../src/modules/users/users.controller.js';
+import { UsersService } from '../src/modules/users/users.service.js';
 
 function pgError(code: string) {
   return new QueryFailedError(
@@ -109,6 +117,15 @@ describe('Rupaid API (E2E)', () => {
   const categoriesStore = new Map<string, CategoryRecord>();
   const paymentMethodsStore = new Map<string, PaymentMethodRecord>();
   const expensesStore = new Map<string, ExpenseRecord>();
+  const profile = {
+    id: userId,
+    email: 'owner@rupaid.local',
+    cpf: null as string | null,
+    phone: null as string | null,
+    birthDate: null as string | null,
+    notifyChannel: 'WHATSAPP' as 'WHATSAPP' | 'EMAIL' | 'BOTH',
+    summaryFrequency: 'WEEKLY' as 'WEEKLY' | 'MONTHLY',
+  };
 
   function salaryKey(ownerId: string, firstDay: string) {
     return `${ownerId}:${firstDay}`;
@@ -166,6 +183,9 @@ describe('Rupaid API (E2E)', () => {
     process.env.CORS_ORIGINS = '';
     process.env.API_KEY_COINGECKO = 'test-coingecko-key';
     process.env.API_KEY_BRAPIDEV = 'test-brapi-key';
+    process.env.EVOLUTION_API_BASE_URL = 'http://localhost:8081';
+    process.env.EVOLUTION_API_KEY = 'test-evolution-key';
+    process.env.EVOLUTION_INSTANCE = 'rupaid';
 
     const fastHasher = new PasswordHasher({ logN: 10 });
     const passwordHash = await fastHasher.hash('secret123');
@@ -175,6 +195,27 @@ describe('Rupaid API (E2E)', () => {
         Promise.resolve(
           id === userId ? { id: userId, email: 'owner@rupaid.local' } : null,
         ),
+      findProfileById: (id: string) =>
+        Promise.resolve(id === userId ? { ...profile } : null),
+      listProfiles: () => Promise.resolve([{ ...profile }]),
+      listProfilesByFrequency: (frequency: string) =>
+        Promise.resolve(
+          profile.summaryFrequency === frequency ? [{ ...profile }] : [],
+        ),
+      updateProfile: (
+        id: string,
+        changes: {
+          cpf?: string | null;
+          phone?: string | null;
+          birthDate?: string | null;
+          notifyChannel?: 'WHATSAPP' | 'EMAIL' | 'BOTH';
+          summaryFrequency?: 'WEEKLY' | 'MONTHLY';
+        },
+      ) => {
+        if (id !== userId) return Promise.resolve(null);
+        Object.assign(profile, changes);
+        return Promise.resolve({ ...profile });
+      },
       findCredentialsByEmail: (email: string) =>
         Promise.resolve(
           email === 'owner@rupaid.local'
@@ -592,6 +633,8 @@ describe('Rupaid API (E2E)', () => {
       ],
       controllers: [
         AuthController,
+        UsersController,
+        NotificationsController,
         CategoriesController,
         PaymentMethodsController,
         SalariesController,
@@ -602,12 +645,40 @@ describe('Rupaid API (E2E)', () => {
       providers: [
         AuthService,
         JwtAuth,
+        UsersService,
         CategoriesService,
         PaymentMethodsService,
         SalariesService,
         ExpensesService,
         DashboardService,
         { provide: InvestmentsService, useValue: investmentsServiceStub },
+        {
+          provide: NotificationsService,
+          useValue: {
+            sendWeeklySummary: (id: string) => {
+              const wantsWhatsApp =
+                profile.notifyChannel === 'WHATSAPP' ||
+                profile.notifyChannel === 'BOTH';
+              if (id !== userId || (wantsWhatsApp && !profile.phone)) {
+                return Promise.reject(
+                  new BadRequestException(
+                    'Cadastre um telefone no perfil para receber o resumo no WhatsApp',
+                  ),
+                );
+              }
+              return Promise.resolve({
+                sent: true,
+                channel: profile.notifyChannel,
+                frequency: profile.summaryFrequency,
+                phone: wantsWhatsApp ? profile.phone : null,
+                email:
+                  profile.notifyChannel === 'EMAIL' || profile.notifyChannel === 'BOTH'
+                    ? profile.email
+                    : null,
+              });
+            },
+          },
+        },
         { provide: UsersRepository, useValue: usersRepositoryStub },
         { provide: SalariesRepository, useValue: salariesRepositoryStub },
         { provide: CategoriesRepository, useValue: categoriesRepositoryStub },
@@ -643,6 +714,11 @@ describe('Rupaid API (E2E)', () => {
     categoriesStore.clear();
     paymentMethodsStore.clear();
     expensesStore.clear();
+    profile.cpf = null;
+    profile.phone = null;
+    profile.birthDate = null;
+    profile.notifyChannel = 'WHATSAPP';
+    profile.summaryFrequency = 'WEEKLY';
     seedCatalogs();
   });
 
@@ -672,6 +748,62 @@ describe('Rupaid API (E2E)', () => {
         .get('/categories')
         .set('Authorization', 'Bearer invalid-token')
         .expect(401);
+    });
+
+    it('reads and updates the authenticated profile and sends the weekly WhatsApp summary', async () => {
+      await request(app.getHttpServer())
+        .get('/me')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.email).toBe('owner@rupaid.local');
+          expect(res.body.cpf).toBeNull();
+          expect(res.body.phone).toBeNull();
+          expect(res.body.notifyChannel).toBe('WHATSAPP');
+          expect(res.body.summaryFrequency).toBe('WEEKLY');
+        });
+
+      await request(app.getHttpServer())
+        .patch('/me')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ cpf: '111.111.111-11' })
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .post('/notifications/weekly-summary')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      await request(app.getHttpServer())
+        .patch('/me')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          cpf: '529.982.247-25',
+          phone: '(11) 98765-4321',
+          birthDate: '1995-04-12',
+          notifyChannel: 'BOTH',
+          summaryFrequency: 'MONTHLY',
+        })
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.cpf).toBe('52998224725');
+          expect(res.body.phone).toBe('5511987654321');
+          expect(res.body.birthDate).toBe('1995-04-12');
+          expect(res.body.notifyChannel).toBe('BOTH');
+          expect(res.body.summaryFrequency).toBe('MONTHLY');
+        });
+
+      await request(app.getHttpServer())
+        .post('/notifications/weekly-summary')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200)
+        .expect({
+          sent: true,
+          channel: 'BOTH',
+          frequency: 'MONTHLY',
+          phone: '5511987654321',
+          email: 'owner@rupaid.local',
+        });
     });
 
     it('rejects unknown fields via strictObject (400) and invalid credentials (401)', async () => {

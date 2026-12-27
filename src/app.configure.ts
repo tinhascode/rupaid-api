@@ -39,7 +39,7 @@ export function configureApp(app: INestApplication): void {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Rupaid API')
       .setDescription(
-        'API de controle financeiro (salario vigente a partir do mes cadastrado, com historico de versoes; gastos por usuario; catalogos de categorias e metodos de pagamento; investimentos e dashboard)',
+        'API de controle financeiro (perfil com CPF, telefone, aniversario, canal e frequencia do resumo; salario vigente com historico; gastos por usuario; resumo semanal ou mensal por WhatsApp e e-mail; catalogos; investimentos e dashboard)',
       )
       .setVersion('1.0.0')
       .addBearerAuth()

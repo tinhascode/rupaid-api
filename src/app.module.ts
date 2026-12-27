@@ -13,6 +13,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { ExpensesModule } from './modules/expenses/expenses.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { InvestmentsModule } from './modules/investments/investments.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PaymentMethodsModule } from './modules/payment-methods/payment-methods.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
 import { SalariesModule } from './modules/salaries/salaries.module.js';
@@ -81,6 +82,7 @@ import { UsersModule } from './modules/users/users.module.js';
     ExpensesModule,
     DashboardModule,
     InvestmentsModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}

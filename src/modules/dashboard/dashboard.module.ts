@@ -11,5 +11,6 @@ import { DashboardRepository } from './repositories/dashboard.repository.js';
   imports: [TypeOrmModule.forFeature([Salary, Category, Expense])],
   controllers: [DashboardController],
   providers: [DashboardRepository, DashboardService],
+  exports: [DashboardService],
 })
 export class DashboardModule {}
