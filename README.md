@@ -47,6 +47,14 @@ Preencha os campos do `.env`:
 | `SEED_PASSWORD` | Seed | `sua-senha-forte` | Senha do seu usuário pessoal (usado só em `npm run seed`) |
 | `API_KEY_COINGECKO` | **Sim** | *(demo key)* | Chave Demo da CoinGecko para cotações de cripto |
 | `API_KEY_BRAPIDEV` | **Sim** | *(token)* | Token da brapi.dev para ações, FIIs, ETFs e BDRs |
+| `EVOLUTION_API_BASE_URL` | Não | `http://localhost:8081` | URL da Evolution API. No `docker compose`, o container usa `http://host.docker.internal:8081` |
+| `EVOLUTION_API_KEY` | **Sim** | *(apikey)* | Chave da Evolution API (`apikey`) |
+| `EVOLUTION_INSTANCE` | Não | *(vazio)* | Nome da instância. Vazio descobre a instância conectada |
+| `MAIL_TRANSPORT` | Não | `file` | `file` grava `.eml` em `MAIL_DIRECTORY`; `smtp` envia de verdade. Vazio usa `smtp` quando `SMTP_URL` existe |
+| `SMTP_URL` | SMTP | *(vazio)* | `smtp://usuario:senha@host:587` ou `smtps://usuario:senha@host:465`. No Docker Compose a API usa o Mailpit em `smtp://mail:1025` |
+| `SMTP_STARTTLS` | Não | *(padrão do transporte)* | `required`, `opportunistic` ou `never`. O Mailpit do Compose usa `never` |
+| `MAIL_FROM` | Não | `Rupaid <vitaocap123@gmail.com>` | Remetente dos e-mails |
+| `MAIL_DIRECTORY` | Não | `var/mail` | Pasta dos `.eml` quando o transporte é `file` |
 
 > **Atenção:** o `.env` está no `.gitignore` e nunca deve ser versionado.
 
@@ -135,6 +143,9 @@ curl http://localhost:3000/dashboard/2027-01 \
 | `GET` | `/health` | Pública | Verifica se o processo está no ar |
 | `GET` | `/ready` | Pública | Verifica se o banco responde (`SELECT 1`) |
 | `POST` | `/auth/login` | Pública | Autentica e retorna o JWT (`200 OK`) |
+| `GET` | `/me` | Bearer | Perfil do usuário autenticado (CPF, telefone, aniversário, canal e frequência do resumo) |
+| `PATCH` | `/me` | Bearer | Atualiza CPF, telefone, aniversário, canal (`WHATSAPP`, `EMAIL`, `BOTH`) e frequência (`WEEKLY`, `MONTHLY`) |
+| `POST` | `/notifications/weekly-summary` | Bearer | Envia agora o resumo no canal e na frequência salvos no perfil |
 | `GET` | `/salaries` | Bearer | Histórico de salários, do mais recente para o mais antigo |
 | `GET` | `/salaries/:month` | Bearer | Consulta o salário vigente no mês (`YYYY-MM`), repetindo o último valor cadastrado |
 | `PUT` | `/salaries/:month` | Bearer | Define o salário a partir do mês (`YYYY-MM`); os meses seguintes seguem esse valor até nova atualização |
@@ -162,6 +173,7 @@ curl http://localhost:3000/dashboard/2027-01 \
 - `recurrence`: `NONE` (padrão), `MONTHLY` ou `YEARLY`. Mensal cobra o valor cheio todo mês; anual rateia em 12 meses e renova até cancelar com `cancelledAt`.
 - Salário vale a partir do mês em que foi definido e segue nos meses seguintes até você atualizar. A versão anterior fica em `GET /salaries`.
 - Salários e gastos ficam isolados por usuário autenticado.
+- Em `PATCH /me`, escolha `notifyChannel` (`WHATSAPP`, `EMAIL` ou `BOTH`) e `summaryFrequency` (`WEEKLY` ou `MONTHLY`). WhatsApp exige `phone`. O HTML do e-mail é montado pela API. Semanal sai domingo às 20:00; mensal sai no último dia do mês às 20:00 (`America/Sao_Paulo`). O CPF fica no perfil e não entra na mensagem.
 
 ---
 
@@ -216,6 +228,9 @@ O repositório inclui um `Dockerfile` multi-stage e um `docker-compose.yml` pron
 ```bash
 # Subir em segundo plano com Docker Compose (lê o .env da raiz)
 docker compose up --build -d
+
+# Caixa de entrada local do Mailpit (SMTP de teste)
+# http://localhost:8025
 
 # Ver logs
 docker compose logs -f api
