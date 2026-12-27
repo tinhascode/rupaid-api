@@ -10,5 +10,6 @@ import { UsersRepository } from './repositories/users.repository.js';
   imports: [TypeOrmModule.forFeature([User])],
   controllers: [AuthController],
   providers: [UsersRepository, AuthService, JwtAuth],
+  exports: [UsersRepository],
 })
 export class AuthModule {}

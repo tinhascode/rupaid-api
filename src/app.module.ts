@@ -13,6 +13,7 @@ import { InvestmentsModule } from './modules/investments/investments.module.js';
 import { PaymentMethodsModule } from './modules/payment-methods/payment-methods.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
 import { SalariesModule } from './modules/salaries/salaries.module.js';
+import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { SalariesModule } from './modules/salaries/salaries.module.js';
     RateLimitModule,
     HealthModule,
     AuthModule,
+    UsersModule,
     CategoriesModule,
     PaymentMethodsModule,
     SalariesModule,
